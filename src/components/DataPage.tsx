@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import type { PageProps } from '../App'
 import { deleteIds, insertRows, renameInRecords, saveSettings, supabase } from '../db'
-import { fmtTargetShort, renameExerciseInSettings, renameItemInSettings, todayStr, validateName } from '../logic'
+import { assignCyclesV, fmtTargetShort, nextVersions, renameExerciseInSettings, renameItemInSettings, sameTargets, todayStr, validateName, versionsOf } from '../logic'
 import type { ImportResult } from '../io'
 
 // xlsx 套件較大，只在匯入／匯出時才載入
@@ -105,7 +105,13 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
         await deleteIds('daily_logs', old.l)
         await deleteIds('body_metrics', old.b)
       }
-      if (withSettings && res.settingsFound) await saveSettings({ ...data.settings, ...res.settingsPatch })
+      if (withSettings && res.settingsFound) {
+        const patch = { ...res.settingsPatch }
+        // 舊版 Excel 只有目標、沒有版本：取代模式＝以檔案為準從頭適用；追加模式＝從下一輪起適用，不改寫既有輪次
+        if (patch.cycle_targets && !patch.cycle_versions)
+          patch.cycle_versions = replace ? [] : nextVersions(data.settings, data.logs, patch.cycle_targets, 'next')
+        await saveSettings({ ...data.settings, ...patch })
+      }
     }, '匯入完成')
     if (ok) {
       setRes(null)
@@ -164,6 +170,12 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
   const [newEx, setNewEx] = useState<Record<string, string>>({})
   const [newItem, setNewItem] = useState('')
   const [openTarget, setOpenTarget] = useState<string | null>(null)
+  const [scope, setScope] = useState<'next' | 'current'>('next')
+  const cyc = assignCyclesV(data.logs, versionsOf(settings))
+  const curCycle = cyc.rows.length ? cyc.rows[cyc.rows.length - 1].cycle : 1
+  const cleanTargets = s.cycle_targets.map((t) => ({ ...t, target: Math.max(0, Math.round(t.target)) }))
+  const targetsChanged = !sameTargets(cleanTargets, settings.cycle_targets)
+  const curUsesOld = cyc.rows.length > 0 && !sameTargets(cyc.targetsOf(curCycle), settings.cycle_targets)
   const EMPTY_T: ExerciseTarget = { weight: null, sets: null, reps: null, since: null, cancelled: null }
   const setTarget = (name: string, patch: Partial<ExerciseTarget> | null) => {
     const targets = { ...s.targets }
@@ -189,7 +201,9 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
       () =>
         saveSettings({
           ...s,
-          cycle_targets: s.cycle_targets.map((t) => ({ ...t, target: Math.max(0, Math.round(t.target)) })),
+          cycle_targets: cleanTargets,
+          // Cycle 目標有變時新增一個版本（快照），已開始的輪次不受影響
+          cycle_versions: targetsChanged ? nextVersions(settings, data.logs, cleanTargets, scope) : s.cycle_versions,
           unilateral: s.unilateral.filter((x) => all.has(x)),
           bodyweight: s.bodyweight.filter((x) => all.has(x)),
           targets,
@@ -309,6 +323,22 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
         <input placeholder="新增項目" value={newItem} onChange={(e) => setNewItem(e.target.value)} />
         <button className="ghost" onClick={addItem}>新增</button>
       </div>
+
+      {targetsChanged && cyc.rows.length > 0 && (
+        <div className="scope-box">
+          <div className="small">修改後的 Cycle 目標要從哪一輪開始套用？</div>
+          <label className="check">
+            <input type="radio" checked={scope === 'next'} onChange={() => setScope('next')} /> 從下一輪起（第 {curCycle} 輪維持原目標）
+          </label>
+          <label className="check">
+            <input type="radio" checked={scope === 'current'} onChange={() => setScope('current')} /> 從目前這一輪（第 {curCycle} 輪）起
+          </label>
+          <div className="muted small">更早的輪次一律維持當時的目標，不會被改寫。</div>
+        </div>
+      )}
+      {!targetsChanged && curUsesOld && (
+        <p className="muted small">目前第 {curCycle} 輪仍使用修改前的目標，上面的目標從下一輪起生效。</p>
+      )}
 
       <h3>訓練存檔時自動記錄的項目</h3>
       <div className="maprow">

@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx'
-import { analyzeBody, analyzeWorkouts, assignCycles, bodyWeightLookup, todayStr } from './logic'
+import { analyzeBody, analyzeWorkouts, assignCyclesV, bodyWeightLookup, fmtKey, parseKey, todayStr, versionsOf } from './logic'
 import {
   CATEGORIES, DEFAULT_SETTINGS, SIDES,
   type BodyMetric, type Category, type DailyLog, type SetEntry, type Settings, type Side, type Workout,
@@ -23,7 +23,8 @@ const AI_GUIDE: [string, string][] = [
   ['目標與轉換', '「設定」頁的目標重量／目標組數／目標次數＝該動作目前的訓練目標（目標重量為總重，自重動作輔助為負數）。某次每組都用目標重量（±0.5 kg）、每組次數 ≥ 目標次數、組數 ≥ 目標組數、且最後一組沒有力竭 → 進入「轉換中」，之後最後一組嘗試加重；最後一組比目標重量重、次數 ≥ 目標次數、沒有力竭 → 目標重量提升為該重量。目標起算日之前、取消轉換日（含）之前的紀錄不用來判斷。'],
   ['計算欄', '估算1RM＝max(有效重量×(1＋次數/30))；進步指標＝估算1RM，自重或核心則用總次數；與上次比＝和同動作、同側別的上一筆相比。'],
   ['名稱', '動作與 Cycle 項目若曾改名，紀錄中的名稱已一併更新；同一名稱即同一動作／項目。'],
-  ['每日紀錄', '一列＝某天完成的一個項目；沒有紀錄的日期＝休息。「開始新 Cycle」是手動換輪標記。各項目達到「設定」頁的 Cycle 目標後，下一筆自動進入新的一輪。Cycle 欄是輪次。'],
+  ['每日紀錄', '一列＝某天完成的一個項目；沒有紀錄的日期＝休息。「開始新 Cycle」是手動換輪標記。本輪各項目達到目標次數後，下一筆自動進入新的一輪。Cycle 欄是輪次（已依各輪當時的目標計算）。'],
+  ['Cycle 目標版本', '「設定」頁的「Cycle版本」列是目標的歷史快照：from＝生效起點（日期#當天第幾筆，0 起算；null＝從頭），inclusive＝是否包含起點那一輪。每一輪在開始時採用起點在它之前（或相同且 inclusive）的最新版本，整輪都用該版本判斷是否完成。沒有版本列時，所有輪次都用「Cycle目標」。'],
   ['身體組成', '輸入：日期、體重、體脂率、骨骼肌量。計算：年齡、去脂體重＝體重×(1－體脂率)、FFMI＝去脂體重÷身高²、標準化 FFMI＝FFMI＋6.1×(1.8－身高 m)。身高與出生日期在「設定」頁。'],
 ]
 
@@ -62,7 +63,7 @@ export function exportXlsx(data: { workouts: Workout[]; logs: DailyLog[]; body: 
     })
     XLSX.utils.book_append_sheet(wb, sheet(`${cat}｜kg 記總重量（兩顆啞鈴請加總）；kg 留空＝同上一組`, head, data_), cat)
   }
-  const logs = assignCycles(data.logs, s.cycle_targets)
+  const logs = assignCyclesV(data.logs, versionsOf(s)).rows
   XLSX.utils.book_append_sheet(wb, sheet('每日紀錄', ['日期', '項目', '備註', 'Cycle(計算)'],
     logs.map((l) => [toDate(l.date), l.item, l.note, l.cycle])), '每日紀錄')
   const body = analyzeBody(data.body, s.height_cm, s.birth_date)
@@ -71,6 +72,9 @@ export function exportXlsx(data: { workouts: Workout[]; logs: DailyLog[]; body: 
     body.map((b) => [toDate(b.date), b.weight, b.body_fat_pct, b.smm, b.age, r1(b.ffm), r1(b.ffmi), r1(b.nffmi)])), '身體組成')
   const setRows: Cell[][] = [['身高(cm)', '', s.height_cm], ['出生日期', '', s.birth_date]]
   for (const t of s.cycle_targets) setRows.push(['Cycle目標', t.item, t.target])
+  s.cycle_versions.forEach((v, i) =>
+    setRows.push(['Cycle版本', `v${i + 1}`, JSON.stringify({ from: fmtKey(v.from) || null, inclusive: v.inclusive, targets: v.targets })]),
+  )
   for (const c of CATEGORIES) for (const e of s.exercises[c]) setRows.push(['動作', c, e])
   for (const e of s.unilateral) setRows.push(['單邊動作', '', e])
   for (const e of s.bodyweight) setRows.push(['自重動作', '', e])
@@ -216,6 +220,7 @@ export function parseXlsx(buf: ArrayBuffer): ImportResult {
     const ex: Record<string, string[]> = {}
     const uni: string[] = []
     const bwl: string[] = []
+    const versions: Settings['cycle_versions'] = []
     for (const r of st.rows) {
       const [k, name, val] = [str(r[0]), str(r[1]), r[2]]
       if (k === '身高(cm)' && num(val)) out.settings.height_cm = num(val)!
@@ -224,6 +229,14 @@ export function parseXlsx(buf: ArrayBuffer): ImportResult {
       if (k === '動作' && name && str(val)) (ex[name] ??= []).push(str(val)!)
       if (k === '單邊動作' && str(val)) uni.push(str(val)!)
       if (k === '自重動作' && str(val)) bwl.push(str(val)!)
+      if (k === 'Cycle版本' && str(val)) {
+        try {
+          const v = JSON.parse(str(val)!)
+          if (Array.isArray(v.targets)) versions.push({ from: parseKey(v.from), inclusive: !!v.inclusive, targets: v.targets })
+        } catch {
+          /* 格式錯誤的版本列略過 */
+        }
+      }
       if (name && ['目標重量', '目標組數', '目標次數', '目標起算日', '取消轉換日'].includes(k ?? '')) {
         const t = (out.settings.targets[name] ??= { weight: null, sets: null, reps: null, since: null, cancelled: null })
         if (k === '目標重量') t.weight = num(val)
@@ -236,6 +249,7 @@ export function parseXlsx(buf: ArrayBuffer): ImportResult {
     }
     out.settings.unilateral = uni
     out.settings.bodyweight = bwl
+    out.settings.cycle_versions = versions
     if (targets.length) out.settings.cycle_targets = targets
     for (const c of CATEGORIES) out.settings.exercises[c] = ex[c] ?? []
     // 網頁匯出的設定頁是完整設定
@@ -284,6 +298,7 @@ export function parseJson(text: string): ImportResult {
     bodyweight: j.settings?.bodyweight ?? DEFAULT_SETTINGS.bodyweight,
     category_items: { ...DEFAULT_SETTINGS.category_items, ...(j.settings?.category_items ?? {}) },
     targets: j.settings?.targets && typeof j.settings.targets === 'object' ? j.settings.targets : {},
+    cycle_versions: Array.isArray(j.settings?.cycle_versions) ? j.settings.cycle_versions : [],
   }
   type R = Record<string, unknown>
   // 只取需要的欄位（不帶 id／user_id，避免和資料庫衝突）

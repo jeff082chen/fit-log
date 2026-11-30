@@ -1,4 +1,4 @@
-import { RESET, type BodyMetric, type CycleTarget, type DailyLog, type ExerciseTarget, type SetEntry, type Settings, type Workout } from './types'
+import { RESET, type BodyMetric, type CycleTarget, type CycleVersion, type DailyLog, type ExerciseTarget, type LogKey, type SetEntry, type Settings, type Workout } from './types'
 
 // ---------- 日期 ----------
 export function todayStr(d = new Date()): string {
@@ -132,25 +132,103 @@ export function setsSummary(sets: SetEntry[]): string {
 // ---------- Cycle ----------
 export interface LogRow extends DailyLog {
   cycle: number
+  key: LogKey
 }
 
-/** 依日期與建立順序分配輪次（與 Excel 版規則相同） */
-export function assignCycles(logs: DailyLog[], targets: CycleTarget[]): LogRow[] {
+export function compareKey(a: LogKey, b: LogKey): number {
+  return a.date === b.date ? a.seq - b.seq : a.date < b.date ? -1 : 1
+}
+
+export function fmtKey(k: LogKey | null): string {
+  return k ? `${k.date}#${k.seq}` : ''
+}
+export function parseKey(s: string | null | undefined): LogKey | null {
+  const m = String(s ?? '').match(/^(\d{4}-\d{2}-\d{2})#(\d+)$/)
+  return m ? { date: m[1], seq: +m[2] } : null
+}
+
+/** 實際使用的版本清單：沒有版本紀錄時，以最新目標作為「從頭適用」的唯一版本 */
+export function versionsOf(s: Pick<Settings, 'cycle_targets' | 'cycle_versions'>): CycleVersion[] {
+  return s.cycle_versions?.length ? s.cycle_versions : [{ from: null, inclusive: false, targets: s.cycle_targets }]
+}
+
+/** 起點為 start 的輪次適用的目標：所有適用版本中 from 最晚者（同一起點時以後加入者為準） */
+export function targetsAt(versions: CycleVersion[], start: LogKey | null): CycleTarget[] {
+  let best: { v: CycleVersion; i: number } | null = null
+  versions.forEach((v, i) => {
+    const ok = !v.from || (start !== null && (compareKey(start, v.from) > 0 || (v.inclusive && compareKey(start, v.from) === 0)))
+    if (!ok) return
+    if (!best || compareKey(v.from ?? { date: '', seq: -1 }, best.v.from ?? { date: '', seq: -1 }) >= 0) best = { v, i }
+  })
+  return (best as { v: CycleVersion } | null)?.v.targets ?? versions[versions.length - 1]?.targets ?? []
+}
+
+export interface CycleAssignment {
+  rows: LogRow[]
+  /** 各輪適用的目標（輪次 → 目標）；沒有紀錄時第 1 輪用最新版本 */
+  targetsOf: (cycle: number) => CycleTarget[]
+}
+
+/**
+ * 依日期與建立順序分配輪次。每一輪開始時依版本決定該輪的目標，整輪都用同一組目標判斷是否完成；
+ * 本輪完成（所有目標次數 > 0 的項目都達標）後的下一筆，或「開始新 Cycle」，進入下一輪。
+ */
+export function assignCyclesV(logs: DailyLog[], versions: CycleVersion[]): CycleAssignment {
   const sorted = [...logs].sort((a, b) => (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1))
-  const active = targets.filter((t) => t.item && t.target > 0)
+  const perCycle = new Map<number, CycleTarget[]>()
   let cur = 0
   let counts = new Map<string, number>()
+  let active: CycleTarget[] = []
   // 沒有任何目標時不會自動換輪（只能手動「開始新 Cycle」）
   const complete = () => active.length > 0 && active.every((t) => (counts.get(t.item) ?? 0) >= t.target)
-  return sorted.map((l) => {
-    if (cur === 0) cur = 1
-    else if (l.item === RESET || complete()) {
+  let seq = 0
+  let prevDate = ''
+  const rows = sorted.map((l) => {
+    seq = l.date === prevDate ? seq + 1 : 0
+    prevDate = l.date
+    const key = { date: l.date, seq }
+    if (cur === 0 || l.item === RESET || complete()) {
       cur += 1
       counts = new Map()
+      const t = targetsAt(versions, key)
+      perCycle.set(cur, t)
+      active = t.filter((x) => x.item && x.target > 0)
     }
     if (l.item !== RESET) counts.set(l.item, (counts.get(l.item) ?? 0) + 1)
-    return { ...l, cycle: cur }
+    return { ...l, cycle: cur, key }
   })
+  const latest = versions.length ? targetsAt(versions, { date: '9999-12-31', seq: 0 }) : []
+  return { rows, targetsOf: (c) => perCycle.get(c) ?? latest }
+}
+
+/** 相容用：只給一組目標時視為從頭適用 */
+export function assignCycles(logs: DailyLog[], targets: CycleTarget[]): LogRow[] {
+  return assignCyclesV(logs, [{ from: null, inclusive: false, targets }]).rows
+}
+
+/** 兩組目標是否相同（不看順序） */
+export function sameTargets(a: CycleTarget[], b: CycleTarget[]): boolean {
+  const norm = (x: CycleTarget[]) => JSON.stringify(x.filter((t) => t.item).map((t) => [t.item, t.target]).sort())
+  return norm(a) === norm(b)
+}
+
+/**
+ * 儲存新的 Cycle 目標時要寫入的版本清單。
+ * scope＝'next'：從下一輪起；'current'：從目前這一輪（含）起。沒有任何紀錄時從頭適用。
+ */
+export function nextVersions(
+  s: Pick<Settings, 'cycle_targets' | 'cycle_versions'>,
+  logs: DailyLog[],
+  newTargets: CycleTarget[],
+  scope: 'next' | 'current',
+): CycleVersion[] {
+  const versions = versionsOf(s)
+  if (sameTargets(versions[versions.length - 1].targets, newTargets) && s.cycle_versions?.length) return s.cycle_versions
+  const { rows } = assignCyclesV(logs, versions)
+  if (!rows.length) return [{ from: null, inclusive: false, targets: newTargets }]
+  const cur = rows[rows.length - 1].cycle
+  const start = rows.find((r) => r.cycle === cur)!.key
+  return [...versions, { from: start, inclusive: scope === 'current', targets: newTargets }]
 }
 
 export interface ItemStatus {
@@ -342,14 +420,14 @@ export function renameExerciseInSettings(s: Settings, from: string, to: string):
 
 /** Cycle 項目改名後的設定（新名稱已存在時＝合併，保留既有項目的目標次數） */
 export function renameItemInSettings(s: Settings, from: string, to: string): Settings {
-  const exists = s.cycle_targets.some((t) => t.item === to)
-  const cycle_targets = exists
-    ? s.cycle_targets.filter((t) => t.item !== from)
-    : s.cycle_targets.map((t) => (t.item === from ? { ...t, item: to } : t))
+  const rename = (list: CycleTarget[]) =>
+    list.some((t) => t.item === to) ? list.filter((t) => t.item !== from) : list.map((t) => (t.item === from ? { ...t, item: to } : t))
+  const cycle_targets = rename(s.cycle_targets)
+  const cycle_versions = (s.cycle_versions ?? []).map((v) => ({ ...v, targets: rename(v.targets) }))
   const category_items = Object.fromEntries(
     Object.entries(s.category_items).map(([c, it]) => [c, it === from ? to : it]),
   ) as Settings['category_items']
-  return { ...s, cycle_targets, category_items }
+  return { ...s, cycle_targets, cycle_versions, category_items }
 }
 
 /** 新名稱檢查，回傳錯誤訊息或 null */

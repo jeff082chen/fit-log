@@ -63,10 +63,29 @@ export interface CycleTarget {
   target: number
 }
 
+/** 每日紀錄在時間軸上的位置：日期＋當天第幾筆（0 起算，依建立順序） */
+export interface LogKey {
+  date: string
+  seq: number
+}
+
+/**
+ * Cycle 目標的一個版本（快照）。每一輪在「開始時」決定適用哪個版本，之後修改設定不會影響已開始的輪次。
+ * from＝null：從第一筆紀錄起適用；否則適用於起點在 from 之後（inclusive 時含 from 本身）開始的輪次。
+ */
+export interface CycleVersion {
+  from: LogKey | null
+  inclusive: boolean
+  targets: CycleTarget[]
+}
+
 export interface Settings {
   height_cm: number
   birth_date: string
+  /** 最新的 Cycle 目標（設定頁編輯的內容） */
   cycle_targets: CycleTarget[]
+  /** Cycle 目標的歷史版本；空陣列＝尚無版本紀錄，所有輪次都用 cycle_targets */
+  cycle_versions: CycleVersion[]
   exercises: Record<Category, string[]>
   /** 單邊動作（左右分開記錄）的名稱 */
   unilateral: string[]
@@ -91,6 +110,7 @@ export const DEFAULT_SETTINGS: Settings = {
     { item: '輔助引體', target: 3 },
     { item: '爬山', target: 1 },
   ],
+  cycle_versions: [],
   exercises: {
     腿: ['高腳杯深蹲', '保加利亞分腿蹲', '槓鈴硬舉', '槓鈴臀橋', '小腿提踵'],
     推: ['臥推', '上斜臥推', '仰臥臂屈伸', '肩推', '側平舉', '啞鈴夾胸', '伏地挺身'],

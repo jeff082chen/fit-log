@@ -220,3 +220,5 @@ select { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius
 .seg button { position: relative; }
 .seg .dot { position: absolute; top: 5px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
 .target-chip { white-space: nowrap; }
+.item.pending { background: var(--bg); color: var(--muted); border: 1.5px dashed var(--line); }
+.scope-box { background: var(--warn-soft); color: var(--text); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }

@@ -242,3 +242,57 @@ describe('漸進：轉換中與提升重量', () => {
     expect(renameExerciseInSettings(st, '臥推', '上斜臥推').targets).toEqual({ 上斜臥推: T(16) })
   })
 })
+
+describe('Cycle 目標版本（快照）', () => {
+  const T = (push: number, pull: number) => [{ item: '推', target: push }, { item: '拉', target: pull }]
+  const logs = (items: [string, string][]) => items.map(([date, item], i) => ({ id: i + 1, date, item, note: null }))
+  // 三輪「推 1、拉 1」，第 4 輪進行中
+  const base = logs([
+    ['2026-11-01', '推'], ['2026-11-02', '拉'],
+    ['2026-11-03', '推'], ['2026-11-04', '拉'],
+    ['2026-11-05', '推'], ['2026-11-06', '拉'],
+    ['2026-11-07', '推'],
+  ])
+  it('修改目標（下一輪起）不會改寫已開始的輪次', async () => {
+    const { assignCyclesV, nextVersions } = await import('./logic')
+    const s = { cycle_targets: T(1, 1), cycle_versions: [] }
+    const before = assignCyclesV(base, nextVersions(s, [], T(1, 1), 'next')).rows.map((r) => r.cycle)
+    expect(before).toEqual([1, 1, 2, 2, 3, 3, 4])
+    const v = nextVersions(s, base, T(2, 1), 'next')
+    expect(v).toHaveLength(2)
+    expect(v[1].from).toEqual({ date: '2026-11-07', seq: 0 })
+    // 目前第 4 輪仍用舊目標：再記一次拉 → 第 4 輪完成；之後新的一輪用新目標
+    const more = [...base, ...logs([['2026-11-08', '拉'], ['2026-11-09', '推'], ['2026-11-10', '拉'], ['2026-11-11', '推']]).map((l, i) => ({ ...l, id: 100 + i }))]
+    const a = assignCyclesV(more, v)
+    expect(a.rows.map((r) => r.cycle)).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5])
+    expect(a.targetsOf(4)).toEqual(T(1, 1))
+    expect(a.targetsOf(5)).toEqual(T(2, 1))
+    // 若直接用新目標重算全部歷史，結果會不同（這就是要避免的情況）
+    expect(assignCyclesV(more, [{ from: null, inclusive: false, targets: T(2, 1) }]).rows.map((r) => r.cycle)).not.toEqual(a.rows.map((r) => r.cycle))
+  })
+  it('從這一輪起套用', async () => {
+    const { assignCyclesV, nextVersions } = await import('./logic')
+    const v = nextVersions({ cycle_targets: T(1, 1), cycle_versions: [] }, base, T(2, 1), 'current')
+    const a = assignCyclesV([...base, { id: 50, date: '2026-11-08', item: '拉', note: null }], v)
+    expect(a.rows.map((r) => r.cycle)).toEqual([1, 1, 2, 2, 3, 3, 4, 4]) // 第 4 輪需推 2，尚未完成
+    expect(a.targetsOf(3)).toEqual(T(1, 1))
+    expect(a.targetsOf(4)).toEqual(T(2, 1))
+  })
+  it('補記過去日期仍用當時的目標；同一天以順序區分', async () => {
+    const { assignCyclesV, nextVersions } = await import('./logic')
+    const v = nextVersions({ cycle_targets: T(1, 1), cycle_versions: [] }, base, T(2, 1), 'next')
+    const back = [...base, { id: 99, date: '2026-11-02', item: '推', note: null }] // 補記到第 1 輪
+    const a = assignCyclesV(back, v)
+    expect(a.targetsOf(1)).toEqual(T(1, 1))
+    expect(a.rows.find((r) => r.id === 99)!.key).toEqual({ date: '2026-11-02', seq: 1 })
+  })
+  it('目標沒變時不新增版本；沒有紀錄時從頭適用；改名同步所有版本', async () => {
+    const { nextVersions, renameItemInSettings } = await import('./logic')
+    const s1 = { cycle_targets: T(1, 1), cycle_versions: [{ from: null, inclusive: false, targets: T(1, 1) }] }
+    expect(nextVersions(s1, base, [...T(1, 1)].reverse(), 'next')).toBe(s1.cycle_versions)
+    expect(nextVersions({ cycle_targets: T(1, 1), cycle_versions: [] }, [], T(3, 3), 'next')).toEqual([{ from: null, inclusive: false, targets: T(3, 3) }])
+    const s2 = { ...DEFAULT_SETTINGS, cycle_targets: T(2, 1), cycle_versions: [{ from: null, inclusive: false, targets: T(1, 1) }, { from: { date: '2026-11-07', seq: 0 }, inclusive: false, targets: T(2, 1) }] }
+    const r = renameItemInSettings(s2, '推', '胸')
+    expect(r.cycle_versions.map((v) => v.targets.map((t) => t.item))).toEqual([['胸', '拉'], ['胸', '拉']])
+  })
+})
