@@ -367,20 +367,15 @@ function BilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPro
   const initSets: SetEntry[] = prev?.sets.length ? prev.sets : [{ kg: null, reps: null }, { kg: null, reps: null }, { kg: null, reps: null }]
   const tg = data.settings.targets[exercise]
   const [assist, setAssist] = useState(() =>
-    isBW ? (!editing && tg?.weight != null ? tg.weight < 0 : !initSets.some((s) => s.kg !== null && s.kg > 0)) : false,
+    isBW ? (prev ? !initSets.some((s) => s.kg !== null && s.kg > 0) : tg?.weight != null ? tg.weight < 0 : true) : false,
   )
   const [sets, setSets] = useState<Row[]>(() => {
-    if (editing)
-      return initSets.map((s) => ({ kg: s.kg === null ? '' : String(isBW ? Math.abs(s.kg) : s.kg), reps: s.reps === null ? '' : String(s.reps), hk: null, hr: null }))
-    // 新紀錄：灰字優先用設定的目標（目前重量／組數／次數），沒設定的部分用上次的紀錄
-    const h = hintsOf(prev?.sets)
-    const n = tg?.sets || initSets.length
-    return Array.from({ length: n }, (_, i) => ({
-      kg: '',
-      reps: '',
-      hk: tg?.weight != null ? Math.abs(tg.weight) : h[i]?.kg ?? null,
-      hr: tg?.reps ?? h[i]?.reps ?? null,
-    }))
+    const h = editing ? [] : hintsOf(prev?.sets)
+    return initSets.map((s, i) =>
+      editing
+        ? { kg: s.kg === null ? '' : String(isBW ? Math.abs(s.kg) : s.kg), reps: s.reps === null ? '' : String(s.reps), hk: null, hr: null }
+        : { kg: '', reps: '', hk: h[i]?.kg ?? null, hr: h[i]?.reps ?? null },
+    )
   })
   const [failure, setFailure] = useState(() => (editing ? lastSetFailure(editing.sets) : !!prev && lastSetFailure(prev.sets)))
   const bodyweightOnly = category === '核心' || (!editing && !!prev && hintsOf(prev.sets).every((h) => h.kg === 0))
@@ -456,7 +451,7 @@ function BilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPro
           </tbody>
         </table>
         <button className="ghost full" onClick={() => setSets((ss) => [...ss, { kg: '', reps: '', hk: null, hr: null }])}>＋ 加一組</button>
-        <p className="muted small">kg 記總重量（兩顆啞鈴請加總）。灰字＝留空時會存的值（有設定目標就是目標值，否則是上次的紀錄）；改了某一組的 kg，下面留空的組會跟著改。</p>
+        <p className="muted small">kg 記總重量（兩顆啞鈴請加總）。灰字＝上次的紀錄，留空就照灰字儲存；改了某一組的 kg，下面留空的組會跟著改。</p>
         <FailureCheck value={failure} onChange={setFailure} />
         <input placeholder="備註（選填）" value={note} onChange={(e) => setNote(e.target.value)} />
         {daily.node}
@@ -480,9 +475,8 @@ function UnilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPr
   const target = editing ? sessionsOf(hist).find((s) => s.date === editDate) ?? { date: editDate } : null
   const prevL = editing ? target!.L : lastOfSide(hist, '左')
   const prevR = editing ? target!.R : lastOfSide(hist, '右')
-  const tg = data.settings.targets[exercise]
   const isBW = isBodyweight(category, exercise, data.settings.bodyweight)
-  const n = (!editing && tg?.sets) || Math.max(prevL?.sets.length ?? 0, prevR?.sets.length ?? 0) || 3
+  const n = Math.max(prevL?.sets.length ?? 0, prevR?.sets.length ?? 0) || 3
   const [failure, setFailure] = useState(() => {
     const a = prevL ? lastSetFailure(prevL.sets) : false
     const b = prevR ? lastSetFailure(prevR.sets) : false
@@ -504,10 +498,10 @@ function UnilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPr
         kgR: r?.kg != null ? String(r.kg) : '',
         l: l?.reps != null ? String(l.reps) : '',
         r: r?.reps != null ? String(r.reps) : '',
-        hkL: !editing && tg?.weight != null ? tg.weight : hL[i]?.kg ?? null,
-        hkR: !editing && tg?.weight != null ? tg.weight : hR[i]?.kg ?? null,
-        hrL: (!editing && tg?.reps) || (hL[i]?.reps ?? null),
-        hrR: (!editing && tg?.reps) || (hR[i]?.reps ?? null),
+        hkL: hL[i]?.kg ?? null,
+        hkR: hR[i]?.kg ?? null,
+        hrL: hL[i]?.reps ?? null,
+        hrR: hR[i]?.reps ?? null,
       }
     })
   })
@@ -603,7 +597,7 @@ function UnilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPr
           <button className="ghost grow" onClick={() => setSets((ss) => [...ss, { kg: '', kgR: '', l: '', r: '', hkL: null, hkR: null, hrL: null, hrR: null }])}>＋ 加一組</button>
           <button className="ghost" onClick={() => setSplit(!split)}>{split ? '左右同重量' : '左右不同重量'}</button>
         </div>
-        <p className="muted small">kg 記這一側使用的總重量（兩手各拿一顆就兩顆加總）。灰字＝留空時會存的值（有設定目標就是目標值，否則是上次的紀錄；改了某組 kg，下面留空的組會跟著改）。某側這組沒做就填 0。</p>
+        <p className="muted small">kg 記這一側使用的總重量（兩手各拿一顆就兩顆加總）。灰字＝上次的紀錄，留空就照灰字儲存（改了某組 kg，下面留空的組會跟著改）。某側這組沒做就填 0。</p>
         <FailureCheck value={failure} onChange={setFailure} />
         <input placeholder="備註（選填）" value={note} onChange={(e) => setNote(e.target.value)} />
         {daily.node}
