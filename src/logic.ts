@@ -373,3 +373,35 @@ export function cascadeKg(typed: (number | null)[], hints: (number | null)[]): (
   }
   return out
 }
+
+// ---------- 近幾次最低總次數 ----------
+export interface RepsSession {
+  date: string
+  total: number
+}
+export interface RecentMin {
+  weight: number // 目前使用的重量（最近幾次裡最高的重量）
+  sessions: RepsSession[] // 符合條件的最近幾次，新到舊
+  min: number
+}
+
+/**
+ * 過去 n 次「全部組都用目前重量」的紀錄中，最低的總次數。
+ * 目前重量＝最近 window 次紀錄裡最高的重量；有任何一組重量較低（調低重量）的那次不算。
+ * rows 需為同一動作、同一側，依時間排序。
+ */
+export function recentMinReps(rows: Pick<Workout, 'date' | 'sets'>[], n = 3, window = 3): RecentMin | null {
+  const sessions = rows
+    .map((r) => {
+      const eff = effectiveSets(r.sets)
+      if (!eff.length) return null
+      const kgs = eff.map((s) => s.kg)
+      return { date: r.date, weight: Math.max(...kgs), uniform: kgs.every((k) => k === kgs[0]), total: eff.reduce((a, s) => a + s.reps, 0) }
+    })
+    .filter((s): s is NonNullable<typeof s> => s !== null)
+  if (!sessions.length) return null
+  const weight = Math.max(...sessions.slice(-window).map((s) => s.weight))
+  const picked = sessions.filter((s) => s.uniform && s.weight === weight).slice(-n).reverse()
+  if (!picked.length) return null
+  return { weight, sessions: picked.map(({ date, total }) => ({ date, total })), min: Math.min(...picked.map((s) => s.total)) }
+}

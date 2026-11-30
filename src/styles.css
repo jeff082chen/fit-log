@@ -206,3 +206,7 @@ select { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius
 .not-today { background: var(--warn-soft); color: var(--warn); padding: 6px 10px; border-radius: 10px; font-size: 13px; font-weight: 600; }
 .small-btn { padding: 5px 10px; font-size: 13px; }
 .rec-1rm { font-size: 12px; color: var(--accent); }
+
+.minbox { background: var(--accent-soft); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.minnum { font-size: 18px; color: var(--accent); }
+.minline { color: var(--accent); }
