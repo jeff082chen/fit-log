@@ -71,16 +71,17 @@ export async function loadSettings(): Promise<Settings> {
     unilateral: Array.isArray(data.exercises?._unilateral) ? data.exercises._unilateral : DEFAULT_SETTINGS.unilateral,
     bodyweight: Array.isArray(data.exercises?._bodyweight) ? data.exercises._bodyweight : DEFAULT_SETTINGS.bodyweight,
     category_items: { ...DEFAULT_SETTINGS.category_items, ...(data.exercises?._category_items ?? {}) },
+    targets: data.exercises?._targets && typeof data.exercises._targets === 'object' ? data.exercises._targets : {},
   }
 }
 
 export async function saveSettings(s: Settings): Promise<void> {
-  const { unilateral, bodyweight, category_items, ...rest } = s
+  const { unilateral, bodyweight, category_items, targets, ...rest } = s
   // 單邊／自重動作清單存在 exercises 欄位的 _unilateral／_bodyweight 鍵（不需要改資料表結構）
   const { error } = await supabase.from('settings').upsert({
     user_id: await userId(),
     ...rest,
-    exercises: { ...rest.exercises, _unilateral: unilateral, _bodyweight: bodyweight, _category_items: category_items },
+    exercises: { ...rest.exercises, _unilateral: unilateral, _bodyweight: bodyweight, _category_items: category_items, _targets: targets },
     updated_at: new Date().toISOString(),
   })
   fail(error)

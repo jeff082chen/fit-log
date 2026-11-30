@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import type { PageProps } from '../App'
-import { deleteRow, insertRows, updateRow } from '../db'
+import { deleteRow, insertRows, saveSettings, updateRow } from '../db'
 import {
-  analyzeWorkouts, bestSets, bodyWeightLookup, cascadeKg, fmtDate, IMBALANCE_ALERT, imbalance, isBodyweight, pairSummary, sessionsOf,
+  analyzeWorkouts, bestSets, bodyWeightLookup, cascadeKg, fmtDate, IMBALANCE_ALERT, imbalance, isBodyweight, lastSetFailure, pairSummary,
+  fmtTarget, fmtWeight, progressState, sessionsOf, targetActive, todayStr, upgradeWeight,
   type BestSet, type TrainingSession, type WorkoutRow,
 } from '../logic'
-import { CATEGORIES, CATEGORY_TO_ITEM, type Category, type SetEntry, type Side } from '../types'
+import { CATEGORIES, CATEGORY_TO_ITEM, type Category, type ExerciseTarget, type SetEntry, type Side } from '../types'
 import LineChart from './LineChart'
 import { useRecordDate } from '../hooks'
 
@@ -39,6 +40,11 @@ export default function Training(props: PageProps) {
     } else setEditor({ exercise, category, editDate: null, editRow: row ?? null })
   }
 
+  const targets = data.settings.targets
+  const stateOf = (ex: string) => progressState(rows.filter((r) => r.exercise === ex), targets[ex], uni.has(ex))
+  const transitionCats = new Set(
+    CATEGORIES.filter((c) => (data.settings.exercises[c] ?? []).some((ex) => stateOf(ex).transition)),
+  )
   const exercises = data.settings.exercises[cat] ?? []
   const extra = [...new Set(rows.filter((r) => r.category === cat && !exercises.includes(r.exercise)).map((r) => r.exercise))]
   const dayRows = rows.filter((r) => r.date === date)
@@ -66,6 +72,7 @@ export default function Training(props: PageProps) {
           {CATEGORIES.map((c) => (
             <button key={c} className={c === cat ? 'on' : ''} onClick={() => pickCat(c)}>
               {c}
+              {transitionCats.has(c) && <span className="dot" aria-label="有轉換中的動作" />}
             </button>
           ))}
         </div>
@@ -76,18 +83,24 @@ export default function Training(props: PageProps) {
           {[...exercises, ...extra].map((ex) => {
             const hist = rows.filter((r) => r.exercise === ex)
             const doneToday = dayRows.some((r) => r.exercise === ex)
+            const ps = stateOf(ex)
+            const t = targets[ex]
             return (
-              <li key={ex}>
+              <li key={ex} className={ps.transition ? 'transition' : ''}>
                 <button onClick={() => open(ex, cat)}>
                   <div className="row between">
                     <b>
                       {doneToday && <span className="good">✓ </span>}
                       {ex}
                       {uni.has(ex) && <span className="tag uni">單邊</span>}
+                      {ps.transition && <span className="tag up">⬆ 轉換中</span>}
                     </b>
                     <LatestIndicator hist={hist} unilateral={uni.has(ex)} />
                   </div>
                   <LastLine hist={hist} unilateral={uni.has(ex)} />
+                  {t && (t.weight !== null || t.sets || t.reps) && (
+                    <div className="small target-line">🎯 {fmtTarget(t, isBodyweight(cat, ex, data.settings.bodyweight))}</div>
+                  )}
                 </button>
               </li>
             )
@@ -274,6 +287,77 @@ function SheetHead({ title, sub, onClose }: { title: string; sub: string; onClos
   )
 }
 
+// ---------- 漸進目標 ----------
+/** 轉換中提示＋取消；未轉換時顯示目標 */
+function ProgressBanner({ data, exercise, isBW, unilateral, hist, run }: {
+  data: PageProps['data']
+  exercise: string
+  isBW: boolean
+  unilateral: boolean
+  hist: WorkoutRow[]
+  run: PageProps['run']
+}) {
+  const t = data.settings.targets[exercise]
+  if (!t || (t.weight === null && !t.sets && !t.reps)) return null
+  const ps = progressState(hist, t, unilateral)
+  if (!ps.transition)
+    return (
+      <p className="target-box">
+        🎯 目標：{fmtTarget(t, isBW)}
+        {!targetActive(t) && <span className="muted">（三個值都填才會判斷轉換）</span>}
+      </p>
+    )
+  const cancel = () => {
+    if (!confirm('取消這次轉換？之後要再有一次「每組都達標、最後一組沒力竭」才會重新進入轉換。')) return
+    run(
+      () => saveSettings({ ...data.settings, targets: { ...data.settings.targets, [exercise]: { ...t, cancelled: todayStr() } } }),
+      '已取消轉換',
+    )
+  }
+  return (
+    <div className="hint up">
+      <div>
+        <b>⬆ 轉換中</b>（{fmtDate(ps.since!).slice(5)} 達標）：最後一組試著加重。
+      </div>
+      <div className="small">
+        目前 {fmtWeight(t.weight, isBW)}・目標 {t.sets} 組 × {t.reps} 下。最後一組加重、做滿 {t.reps} 下且沒有力竭，就會提升目前重量。
+      </div>
+      <button className="link-btn" onClick={cancel}>取消轉換</button>
+    </div>
+  )
+}
+
+function FailureCheck({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      最後一組力竭
+    </label>
+  )
+}
+
+/** 存檔後：轉換中且達成提升條件 → 確認後更新目前重量 */
+async function maybeUpgrade(
+  data: PageProps['data'],
+  exercise: string,
+  unilateral: boolean,
+  otherRows: WorkoutRow[],
+  sides: SetEntry[][],
+  recordDate: string,
+  isBW: boolean,
+): Promise<number | null> {
+  const t = data.settings.targets[exercise]
+  if (!targetActive(t) || !progressState(otherRows, t, unilateral).transition) return null
+  const w = upgradeWeight(sides, t)
+  if (w === null) return null
+  if (!confirm(`🎉 最後一組加重成功！\n目前重量要從 ${fmtWeight(t.weight, isBW)} 提升為 ${fmtWeight(w, isBW)} 嗎？`)) return null
+  await saveSettings({
+    ...data.settings,
+    targets: { ...data.settings.targets, [exercise]: { ...t, weight: w, since: recordDate, cancelled: null } },
+  })
+  return w
+}
+
 // ---------- 雙邊動作 ----------
 /** 一組的輸入；hk／hr 是這一組上次的 kg／次數（灰字），跟著這一列走，刪掉別組也不會錯位 */
 type Row = { kg: string; reps: string; hk: number | null; hr: number | null }
@@ -285,15 +369,24 @@ function BilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPro
   const hist = rows.filter((r) => r.exercise === exercise)
   const prev = editing ?? hist[hist.length - 1]
   const initSets: SetEntry[] = prev?.sets.length ? prev.sets : [{ kg: null, reps: null }, { kg: null, reps: null }, { kg: null, reps: null }]
-  const [assist, setAssist] = useState(() => (isBW ? !initSets.some((s) => s.kg !== null && s.kg > 0) : false))
+  const tg = data.settings.targets[exercise]
+  const [assist, setAssist] = useState(() =>
+    isBW ? (!editing && tg?.weight != null ? tg.weight < 0 : !initSets.some((s) => s.kg !== null && s.kg > 0)) : false,
+  )
   const [sets, setSets] = useState<Row[]>(() => {
-    const h = editing ? [] : hintsOf(prev?.sets)
-    return initSets.map((s, i) =>
-      editing
-        ? { kg: s.kg === null ? '' : String(isBW ? Math.abs(s.kg) : s.kg), reps: s.reps === null ? '' : String(s.reps), hk: null, hr: null }
-        : { kg: '', reps: '', hk: h[i]?.kg ?? null, hr: h[i]?.reps ?? null },
-    )
+    if (editing)
+      return initSets.map((s) => ({ kg: s.kg === null ? '' : String(isBW ? Math.abs(s.kg) : s.kg), reps: s.reps === null ? '' : String(s.reps), hk: null, hr: null }))
+    // 新紀錄：灰字優先用設定的目標（目前重量／組數／次數），沒設定的部分用上次的紀錄
+    const h = hintsOf(prev?.sets)
+    const n = tg?.sets || initSets.length
+    return Array.from({ length: n }, (_, i) => ({
+      kg: '',
+      reps: '',
+      hk: tg?.weight != null ? Math.abs(tg.weight) : h[i]?.kg ?? null,
+      hr: tg?.reps ?? h[i]?.reps ?? null,
+    }))
   })
+  const [failure, setFailure] = useState(() => (editing ? lastSetFailure(editing.sets) : !!prev && lastSetFailure(prev.sets)))
   const bodyweightOnly = category === '核心' || (!editing && !!prev && hintsOf(prev.sets).every((h) => h.kg === 0))
   const [note, setNote] = useState(editing?.note ?? '')
   const [bodyW, setBodyW] = useState(editing?.body_weight != null ? String(editing.body_weight) : '')
@@ -309,6 +402,11 @@ function BilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPro
       }),
     )
     if (!out.length) return alert('至少要填一組次數')
+    if (failure) out[out.length - 1].failure = true
+    // 存檔前就先把「其他紀錄」算好，判斷存完後是否提升重量
+    const sides: SetEntry[][] = [out]
+    const others = hist.filter((r) => r.id !== editing?.id)
+    let upgraded: number | null = null
     const payload = {
       date: editing?.date ?? date, category, exercise, side: editing?.side ?? ('雙' as Side),
       sets: out, note: note.trim() || null, body_weight: isBW ? parse(bodyW) : null,
@@ -317,7 +415,9 @@ function BilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPro
       if (editing) await updateRow('workouts', editing.id, payload)
       else await insertRows('workouts', [payload])
       if (daily.shouldLog) await insertRows('daily_logs', [{ date, item: daily.item, note: null }])
+      upgraded = await maybeUpgrade(data, exercise, false, others, sides, payload.date, isBW)
     }, editing ? '已更新' : `已儲存${daily.shouldLog ? `，並記到每日紀錄（${daily.item}）` : ''}`)
+    if (ok && upgraded !== null) alert(`目前重量已提升為 ${fmtWeight(upgraded, isBW)}，轉換完成。`)
     if (ok) onClose()
   }
   const remove = () => {
@@ -329,6 +429,7 @@ function BilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPro
     <div className="sheet-bg" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <SheetHead title={exercise} sub={`${editing ? `編輯 ${fmtDate(editing.date)}` : fmtDate(date)}・${category}`} onClose={onClose} />
+        <ProgressBanner data={data} exercise={exercise} isBW={isBW} unilateral={false} hist={hist.filter((r) => r.id !== editing?.id)} run={run} />
         {isBW && (
           <div className="row gap">
             <div className="seg small grow">
@@ -359,7 +460,8 @@ function BilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPro
           </tbody>
         </table>
         <button className="ghost full" onClick={() => setSets((ss) => [...ss, { kg: '', reps: '', hk: null, hr: null }])}>＋ 加一組</button>
-        <p className="muted small">kg 記總重量（兩顆啞鈴請加總）。灰字＝留空時會存的值：次數是上次的次數；kg 是上次的重量，改了某一組的 kg，下面留空的組會跟著改。</p>
+        <p className="muted small">kg 記總重量（兩顆啞鈴請加總）。灰字＝留空時會存的值（有設定目標就是目標值，否則是上次的紀錄）；改了某一組的 kg，下面留空的組會跟著改。</p>
+        <FailureCheck value={failure} onChange={setFailure} />
         <input placeholder="備註（選填）" value={note} onChange={(e) => setNote(e.target.value)} />
         {daily.node}
         <div className="row gap">
@@ -382,7 +484,14 @@ function UnilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPr
   const target = editing ? sessionsOf(hist).find((s) => s.date === editDate) ?? { date: editDate } : null
   const prevL = editing ? target!.L : lastOfSide(hist, '左')
   const prevR = editing ? target!.R : lastOfSide(hist, '右')
-  const n = Math.max(prevL?.sets.length ?? 0, prevR?.sets.length ?? 0) || 3
+  const tg = data.settings.targets[exercise]
+  const isBW = isBodyweight(category, exercise, data.settings.bodyweight)
+  const n = (!editing && tg?.sets) || Math.max(prevL?.sets.length ?? 0, prevR?.sets.length ?? 0) || 3
+  const [failure, setFailure] = useState(() => {
+    const a = prevL ? lastSetFailure(prevL.sets) : false
+    const b = prevR ? lastSetFailure(prevR.sets) : false
+    return a || b
+  })
   const [split, setSplit] = useState(() => {
     const a = hintsOf(prevL?.sets)
     const b = hintsOf(prevR?.sets)
@@ -399,10 +508,10 @@ function UnilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPr
         kgR: r?.kg != null ? String(r.kg) : '',
         l: l?.reps != null ? String(l.reps) : '',
         r: r?.reps != null ? String(r.reps) : '',
-        hkL: hL[i]?.kg ?? null,
-        hkR: hR[i]?.kg ?? null,
-        hrL: hL[i]?.reps ?? null,
-        hrR: hR[i]?.reps ?? null,
+        hkL: !editing && tg?.weight != null ? tg.weight : hL[i]?.kg ?? null,
+        hkR: !editing && tg?.weight != null ? tg.weight : hR[i]?.kg ?? null,
+        hrL: (!editing && tg?.reps) || (hL[i]?.reps ?? null),
+        hrR: (!editing && tg?.reps) || (hR[i]?.reps ?? null),
       }
     })
   })
@@ -428,6 +537,9 @@ function UnilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPr
     const L = build('左')
     const R = build('右')
     if (!L.length && !R.length) return alert('至少要填一組次數')
+    for (const out of [L, R]) if (failure && out.length) out[out.length - 1].failure = true
+    const others = hist.filter((r) => r.id !== prevL?.id && r.id !== prevR?.id)
+    let upgraded: number | null = null
     const d = editDate ?? date
     const base = { date: d, category, exercise, body_weight: null, note: note.trim() || null }
     const ok = await run(async () => {
@@ -440,7 +552,9 @@ function UnilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPr
         }
       }
       if (daily.shouldLog) await insertRows('daily_logs', [{ date, item: daily.item, note: null }])
+      if (L.length && R.length) upgraded = await maybeUpgrade(data, exercise, true, others, [L, R], d, isBW)
     }, editing ? '已更新' : `已儲存左右兩側${daily.shouldLog ? `，並記到每日紀錄（${daily.item}）` : ''}`)
+    if (ok && upgraded !== null) alert(`目前重量已提升為 ${fmtWeight(upgraded, isBW)}，轉換完成。`)
     if (ok) onClose()
   }
   const remove = () => {
@@ -457,11 +571,12 @@ function UnilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPr
     <div className="sheet-bg" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <SheetHead title={exercise} sub={`${editing ? `編輯 ${fmtDate(editDate!)}` : fmtDate(date)}・${category}・單邊`} onClose={onClose} />
+        <ProgressBanner data={data} exercise={exercise} isBW={isBW} unilateral hist={hist.filter((r) => r.id !== prevL?.id && r.id !== prevR?.id)} run={run} />
         {lastS && lastS.L && lastS.R && (
           <p className={`hint ${lastIm && lastIm.pct >= IMBALANCE_ALERT ? 'warn' : 'ok'}`}>
             {lastIm && lastIm.pct >= IMBALANCE_ALERT
-              ? `上次${lastIm.weak}側較弱（少 ${lastIm.pct}%）。先讓${lastIm.weak}側追上，兩側都達到目標次數再加重。`
-              : '上次兩側平衡。兩側每組都達到目標次數時，就可以加重。'}
+              ? `上次${lastIm.weak}側較弱（少 ${lastIm.pct}%）。先讓${lastIm.weak}側追上再加重。`
+              : '⚖ 上次兩側平衡。'}
           </p>
         )}
         <table className="sets uni">
@@ -492,14 +607,15 @@ function UnilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPr
           <button className="ghost grow" onClick={() => setSets((ss) => [...ss, { kg: '', kgR: '', l: '', r: '', hkL: null, hkR: null, hrL: null, hrR: null }])}>＋ 加一組</button>
           <button className="ghost" onClick={() => setSplit(!split)}>{split ? '左右同重量' : '左右不同重量'}</button>
         </div>
-        <p className="muted small">kg 記這一側使用的總重量（兩手各拿一顆就兩顆加總）。灰字＝留空時會存的值（上次的重量和次數；改了某組 kg，下面留空的組會跟著改）。某側這組沒做就填 0。</p>
+        <p className="muted small">kg 記這一側使用的總重量（兩手各拿一顆就兩顆加總）。灰字＝留空時會存的值（有設定目標就是目標值，否則是上次的紀錄；改了某組 kg，下面留空的組會跟著改）。某側這組沒做就填 0。</p>
+        <FailureCheck value={failure} onChange={setFailure} />
         <input placeholder="備註（選填）" value={note} onChange={(e) => setNote(e.target.value)} />
         {daily.node}
         <div className="row gap">
           {editing && <button className="danger" onClick={remove}>刪除</button>}
           <button className="primary grow" onClick={save}>儲存左右</button>
         </div>
-        <HistoryBlock hist={hist} unilateral bwAt={bwAt} bwList={data.settings.bodyweight} isBW={isBodyweight(category, exercise, data.settings.bodyweight)} />
+        <HistoryBlock hist={hist} unilateral bwAt={bwAt} bwList={data.settings.bodyweight} isBW={isBW} />
       </div>
     </div>
   )

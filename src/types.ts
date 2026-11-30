@@ -16,6 +16,20 @@ export const CATEGORY_TO_ITEM: Record<Category, string> = {
 export interface SetEntry {
   kg: number | null
   reps: number | null
+  /** 只標在最後一組：這組做到力竭 */
+  failure?: boolean
+}
+
+/** 動作的訓練目標（漸進用） */
+export interface ExerciseTarget {
+  /** 目前重量（總重；自重動作的輔助為負數） */
+  weight: number | null
+  sets: number | null
+  reps: number | null
+  /** 目前重量的起算日：只看這天（含）之後的紀錄；null＝全部紀錄 */
+  since: string | null
+  /** 手動取消轉換的日期：只看這天之後的紀錄 */
+  cancelled: string | null
 }
 
 export interface Workout {
@@ -60,6 +74,8 @@ export interface Settings {
   bodyweight: string[]
   /** 在訓練頁存檔時，各類別自動記到每日紀錄的項目 */
   category_items: Record<Category, string>
+  /** 各動作的目標（目前重量、目標組數、目標次數） */
+  targets: Record<string, ExerciseTarget>
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -85,4 +101,5 @@ export const DEFAULT_SETTINGS: Settings = {
   unilateral: ['保加利亞分腿蹲'],
   bodyweight: [],
   category_items: { ...CATEGORY_TO_ITEM },
+  targets: {},
 }

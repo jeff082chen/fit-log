@@ -195,3 +195,50 @@ describe('個人紀錄的估算 1RM', () => {
     expect(bestSets([W(1, 'a', '伏地挺身', '雙', [{ kg: null, reps: 15 }], '推')], null)!.mostReps.e1rm).toBeNull()
   })
 })
+
+describe('漸進：轉換中與提升重量', () => {
+  const T = (weight: number | null, sets = 3, reps = 10, since: string | null = null, cancelled: string | null = null) => ({ weight, sets, reps, since, cancelled })
+  const R = (date: string, side: '雙' | '左' | '右', sets: [number | null, number, boolean?][]) => ({
+    date, side, sets: sets.map(([kg, reps, failure]) => (failure ? { kg, reps, failure } : { kg, reps })),
+  })
+  it('每組目前重量、達目標次數、組數達標、最後一組沒力竭 → 轉換中', async () => {
+    const { progressState } = await import('./logic')
+    expect(progressState([R('11-01', '雙', [[20, 10], [null, 10], [null, 12]])], T(20), false)).toEqual({ active: true, transition: true, since: '11-01' })
+    expect(progressState([R('11-01', '雙', [[20, 10], [null, 10], [null, 12, true]])], T(20), false).transition).toBe(false) // 力竭
+    expect(progressState([R('11-01', '雙', [[20, 10], [null, 9], [null, 12]])], T(20), false).transition).toBe(false) // 次數不足
+    expect(progressState([R('11-01', '雙', [[20, 10], [null, 10]])], T(20), false).transition).toBe(false) // 組數不足
+    expect(progressState([R('11-01', '雙', [[20, 10], [null, 10], [18, 12]])], T(20), false).transition).toBe(false) // 重量不同
+    expect(progressState([R('11-01', '雙', [[20.5, 10], [null, 10], [null, 10]])], T(20), false).transition).toBe(true) // 容許 0.5
+    expect(progressState([R('11-01', '雙', [[20, 10], [null, 10], [null, 10]])], T(null), false).active).toBe(false)
+  })
+  it('起算日、取消日；轉換中遇到狀況不好的一天仍維持', async () => {
+    const { progressState } = await import('./logic')
+    const rows = [R('11-01', '雙', [[20, 10], [null, 10], [null, 10]]), R('11-04', '雙', [[16, 8], [null, 8], [null, 6]])]
+    expect(progressState(rows, T(20), false).transition).toBe(true)
+    expect(progressState(rows, T(20, 3, 10, '11-02'), false).transition).toBe(false)
+    expect(progressState(rows, T(20, 3, 10, null, '11-01'), false).transition).toBe(false)
+  })
+  it('單邊兩側都要符合', async () => {
+    const { progressState } = await import('./logic')
+    const ok: [number | null, number][] = [[20, 10], [null, 10], [null, 10]]
+    expect(progressState([R('a', '左', ok), R('a', '右', ok)], T(20), true).transition).toBe(true)
+    expect(progressState([R('a', '左', ok), R('a', '右', [[20, 10], [null, 10], [null, 9]])], T(20), true).transition).toBe(false)
+    expect(progressState([R('a', '左', ok)], T(20), true).transition).toBe(false)
+  })
+  it('提升重量：最後一組較重、達目標次數、沒力竭', async () => {
+    const { upgradeWeight } = await import('./logic')
+    const s = (...sets: [number | null, number, boolean?][]) => sets.map(([kg, reps, failure]) => (failure ? { kg, reps, failure } : { kg, reps }))
+    expect(upgradeWeight([s([20, 10], [null, 10], [22, 10])], T(20))).toBe(22)
+    expect(upgradeWeight([s([20, 10], [null, 10], [22, 10, true])], T(20))).toBeNull()
+    expect(upgradeWeight([s([20, 10], [null, 10], [22, 9])], T(20))).toBeNull()
+    expect(upgradeWeight([s([20, 10], [null, 10], [null, 10])], T(20))).toBeNull()
+    expect(upgradeWeight([s([20, 10], [22, 10]), s([20, 10], [21, 10])], T(20))).toBe(21) // 單邊取較小
+    expect(upgradeWeight([s([-20, 5], [-18, 5])], T(-20, 2, 5))).toBe(-18) // 輔助變少
+  })
+  it('改名時目標跟著搬；合併時保留原有目標', async () => {
+    const { renameExerciseInSettings } = await import('./logic')
+    const st = { ...DEFAULT_SETTINGS, targets: { 臥推: T(20), 上斜臥推: T(16) } }
+    expect(renameExerciseInSettings(st, '臥推', '平板臥推').targets).toEqual({ 平板臥推: T(20), 上斜臥推: T(16) })
+    expect(renameExerciseInSettings(st, '臥推', '上斜臥推').targets).toEqual({ 上斜臥推: T(16) })
+  })
+})

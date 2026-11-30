@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { PageProps } from '../App'
 import { deleteIds, insertRows, renameInRecords, saveSettings, supabase } from '../db'
-import { renameExerciseInSettings, renameItemInSettings, validateName } from '../logic'
+import { fmtTargetShort, renameExerciseInSettings, renameItemInSettings, todayStr, validateName } from '../logic'
 import type { ImportResult } from '../io'
 
 // xlsx 套件較大，只在匯入／匯出時才載入
 const io = () => import('../io')
-import { CATEGORIES, type Category, type Settings } from '../types'
+import { CATEGORIES, type Category, type ExerciseTarget, type Settings } from '../types'
 
 export default function DataPage({ data, run, email }: PageProps & { email: string }) {
   return (
@@ -163,12 +163,28 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
   const [s, setS] = useState<Settings>(settings)
   const [newEx, setNewEx] = useState<Record<string, string>>({})
   const [newItem, setNewItem] = useState('')
+  const [openTarget, setOpenTarget] = useState<string | null>(null)
+  const EMPTY_T: ExerciseTarget = { weight: null, sets: null, reps: null, since: null, cancelled: null }
+  const setTarget = (name: string, patch: Partial<ExerciseTarget> | null) => {
+    const targets = { ...s.targets }
+    if (patch === null) delete targets[name]
+    else targets[name] = { ...(targets[name] ?? EMPTY_T), ...patch }
+    setS({ ...s, targets })
+  }
   const dirty = JSON.stringify(s) !== JSON.stringify(settings)
 
   const save = () => {
     if (!(s.height_cm >= 100 && s.height_cm <= 250)) return alert('身高請填 100～250 cm')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s.birth_date)) return alert('請填出生日期')
     const all = new Set(Object.values(s.exercises).flat())
+    const targets: Settings['targets'] = {}
+    for (const [name, t] of Object.entries(s.targets)) {
+      if (!all.has(name) || (t.weight === null && !t.sets && !t.reps)) continue
+      const old = settings.targets[name]
+      // 手動改了目前重量：從今天起算（之前的紀錄不再用來判斷轉換）
+      const changed = old && old.weight !== null && t.weight !== old.weight
+      targets[name] = changed ? { ...t, since: todayStr(), cancelled: null } : t
+    }
     run(
       () =>
         saveSettings({
@@ -176,6 +192,7 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
           cycle_targets: s.cycle_targets.map((t) => ({ ...t, target: Math.max(0, Math.round(t.target)) })),
           unilateral: s.unilateral.filter((x) => all.has(x)),
           bodyweight: s.bodyweight.filter((x) => all.has(x)),
+          targets,
         }),
       '設定已儲存',
     )
@@ -315,8 +332,14 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
           <div className="muted small catname">{c}</div>
           <ul className="edlist">
             {s.exercises[c].map((name, i) => (
-              <li key={name}>
-                <span className="name">{name}</span>
+              <Fragment key={name}>
+              <li>
+                <div className="name">
+                  {name}
+                  <button className="target-chip" onClick={() => setOpenTarget(openTarget === name ? null : name)}>
+                    🎯 {s.targets[name] ? fmtTargetShort(s.targets[name], c === '引體' || s.bodyweight.includes(name)) : '設定目標'}
+                  </button>
+                </div>
                 <button className={`flag ${s.unilateral.includes(name) ? 'on' : ''}`} onClick={() => toggle('unilateral', name)}>單邊</button>
                 {c === '引體' ? (
                   <span className="flag on locked">自重</span>
@@ -328,6 +351,20 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
                 <button className="ic" title="下移" onClick={() => setList(c, move(s.exercises[c], i, 1))}>↓</button>
                 <button className="ic" title="從清單移除（紀錄保留）" onClick={() => setList(c, s.exercises[c].filter((x) => x !== name))}>×</button>
               </li>
+              {openTarget === name && (
+                <li className="target-edit">
+                  <TargetEditor
+                    t={s.targets[name]}
+                    isBW={c === '引體' || s.bodyweight.includes(name)}
+                    onChange={(patch) => setTarget(name, patch)}
+                    onClear={() => {
+                      setTarget(name, null)
+                      setOpenTarget(null)
+                    }}
+                  />
+                </li>
+              )}
+              </Fragment>
             ))}
           </ul>
           <div className="row gap">
@@ -336,6 +373,7 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
           </div>
         </div>
       ))}
+      <p className="muted small">🎯 目標：目前重量（總重）、目標組數、目標次數。三個都填了，某次每組都用目前重量、都達到目標次數、組數足夠且最後一組沒有力竭，就會進入「轉換中」；之後最後一組加重成功，就會提升目前重量。</p>
       <p className="muted small">✎ 改名會同步更新所有歷史紀錄，改成已存在的名稱＝合併。× 只是從清單移除，歷史紀錄會保留，加回同名動作就會接上。</p>
 
       <div className="row gap sticky-save">
@@ -345,5 +383,50 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
         </button>
       </div>
     </section>
+  )
+}
+
+function TargetEditor({ t, isBW, onChange, onClear }: {
+  t: ExerciseTarget | undefined
+  isBW: boolean
+  onChange: (patch: Partial<ExerciseTarget>) => void
+  onClear: () => void
+}) {
+  const [assist, setAssist] = useState(t?.weight != null ? t.weight < 0 : isBW)
+  const [w, setW] = useState(t?.weight != null ? String(Math.abs(t.weight)) : '')
+  const num = (v: string) => {
+    const n = parseFloat(v.replace(',', '.'))
+    return Number.isFinite(n) ? n : null
+  }
+  const setWeight = (v: string, a = assist) => {
+    setW(v)
+    const n = num(v)
+    onChange({ weight: n === null ? null : isBW && a ? -Math.abs(n) : Math.abs(n) })
+  }
+  return (
+    <div className="target-form">
+      {isBW && (
+        <div className="seg small">
+          <button className={assist ? 'on' : ''} onClick={() => { setAssist(true); setWeight(w, true) }}>輔助</button>
+          <button className={!assist ? 'on' : ''} onClick={() => { setAssist(false); setWeight(w, false) }}>加重</button>
+        </div>
+      )}
+      <div className="grid3">
+        <label>
+          {isBW ? (assist ? '輔助 kg' : '加重 kg') : '目前重量 kg'}
+          <input inputMode="decimal" value={w} onChange={(e) => setWeight(e.target.value)} />
+        </label>
+        <label>
+          目標組數
+          <input inputMode="numeric" value={t?.sets ?? ''} onChange={(e) => onChange({ sets: num(e.target.value) })} />
+        </label>
+        <label>
+          目標次數
+          <input inputMode="numeric" value={t?.reps ?? ''} onChange={(e) => onChange({ reps: num(e.target.value) })} />
+        </label>
+      </div>
+      {t?.since && <p className="muted small">目前重量自 {t.since.replaceAll('-', '/')} 起算</p>}
+      <button className="link-btn" onClick={onClear}>清除目標</button>
+    </div>
   )
 }

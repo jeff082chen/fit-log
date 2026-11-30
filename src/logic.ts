@@ -1,4 +1,4 @@
-import { RESET, type BodyMetric, type CycleTarget, type DailyLog, type SetEntry, type Settings, type Workout } from './types'
+import { RESET, type BodyMetric, type CycleTarget, type DailyLog, type ExerciseTarget, type SetEntry, type Settings, type Workout } from './types'
 
 // ---------- 日期 ----------
 export function todayStr(d = new Date()): string {
@@ -332,7 +332,12 @@ export function renameExerciseInSettings(s: Settings, from: string, to: string):
   const exercises = Object.fromEntries(
     Object.entries(s.exercises).map(([c, list]) => [c, replaceIn(list, from, to)]),
   ) as Settings['exercises']
-  return { ...s, exercises, unilateral: replaceIn(s.unilateral, from, to), bodyweight: replaceIn(s.bodyweight, from, to) }
+  const targets = { ...s.targets }
+  if (targets[from]) {
+    if (!targets[to]) targets[to] = targets[from] // 合併時保留原本就有的目標
+    delete targets[from]
+  }
+  return { ...s, exercises, unilateral: replaceIn(s.unilateral, from, to), bodyweight: replaceIn(s.bodyweight, from, to), targets }
 }
 
 /** Cycle 項目改名後的設定（新名稱已存在時＝合併，保留既有項目的目標次數） */
@@ -372,4 +377,88 @@ export function cascadeKg(typed: (number | null)[], hints: (number | null)[]): (
     else out.push(hints[i] ?? prev)
   }
   return out
+}
+
+// ---------- 漸進：目前重量／目標組數／目標次數 ----------
+export const WEIGHT_TOLERANCE = 0.5
+
+export function targetActive(t: ExerciseTarget | undefined): t is ExerciseTarget & { weight: number; sets: number; reps: number } {
+  return !!t && t.weight !== null && !!t.sets && !!t.reps
+}
+
+/** 最後一組（有填次數的最後一組）是否標記力竭 */
+export function lastSetFailure(sets: SetEntry[]): boolean {
+  for (let i = sets.length - 1; i >= 0; i--) if (sets[i].reps !== null && sets[i].reps! > 0) return !!sets[i].failure
+  return false
+}
+
+/** 一側的紀錄是否「每組都是目前重量、每組都達到目標次數、組數達標、最後一組沒有力竭」 */
+export function sideQualifies(sets: SetEntry[], t: ExerciseTarget & { weight: number; sets: number; reps: number }): boolean {
+  const eff = effectiveSets(sets)
+  return (
+    eff.length >= t.sets &&
+    eff.every((s) => Math.abs(s.kg - t.weight) <= WEIGHT_TOLERANCE && s.reps >= t.reps) &&
+    !lastSetFailure(sets)
+  )
+}
+
+export interface ProgressState {
+  active: boolean
+  transition: boolean
+  /** 進入轉換的那次紀錄日期 */
+  since: string | null
+}
+
+/**
+ * 動作目前的狀態：在「起算日之後（且晚於取消日）」只要有一次紀錄符合條件，就是「轉換中」，
+ * 直到目前重量被提升（起算日更新）或手動取消。
+ * rows：同一動作、依時間排序；單邊動作需左右兩側都符合。
+ */
+export function progressState(
+  rows: Pick<Workout, 'date' | 'side' | 'sets'>[],
+  t: ExerciseTarget | undefined,
+  unilateral: boolean,
+): ProgressState {
+  if (!targetActive(t)) return { active: false, transition: false, since: null }
+  const inRange = rows.filter((r) => (!t.since || r.date >= t.since) && (!t.cancelled || r.date > t.cancelled))
+  const dates = [...new Set(inRange.map((r) => r.date))]
+  for (const d of dates) {
+    const day = inRange.filter((r) => r.date === d)
+    const ok = unilateral
+      ? (['左', '右'] as const).every((side) => day.some((r) => r.side === side && sideQualifies(r.sets, t)))
+      : day.some((r) => r.side === '雙' && sideQualifies(r.sets, t))
+    if (ok) return { active: true, transition: true, since: d }
+  }
+  return { active: true, transition: false, since: null }
+}
+
+/**
+ * 轉換中的一次紀錄：每一側的最後一組「比目前重量重、達到目標次數、沒有力竭」→ 回傳新的目前重量（取各側最小值）。
+ */
+export function upgradeWeight(sides: SetEntry[][], t: ExerciseTarget | undefined): number | null {
+  if (!targetActive(t) || !sides.length) return null
+  const lasts: number[] = []
+  for (const sets of sides) {
+    const eff = effectiveSets(sets)
+    const last = eff[eff.length - 1]
+    if (!last || !(last.kg > t.weight + 1e-9) || last.reps < t.reps || lastSetFailure(sets)) return null
+    lasts.push(last.kg)
+  }
+  return Math.min(...lasts)
+}
+
+// ---------- 顯示 ----------
+export function fmtWeight(w: number | null, isBW: boolean): string {
+  if (w === null) return '—'
+  if (w < 0) return `輔助 ${-w} kg`
+  if (w === 0 && isBW) return '自重'
+  return `${isBW ? '+' : ''}${w} kg`
+}
+export function fmtTarget(t: ExerciseTarget, isBW: boolean): string {
+  return `${fmtWeight(t.weight, isBW)}・${t.sets ?? '?'} 組 × ${t.reps ?? '?'} 下`
+}
+
+export function fmtTargetShort(t: ExerciseTarget, isBW: boolean): string {
+  const w = t.weight === null ? '—' : t.weight < 0 ? `輔助${-t.weight}` : t.weight === 0 && isBW ? '自重' : `${isBW ? '+' : ''}${t.weight}kg`
+  return `${w} ${t.sets ?? '?'}×${t.reps ?? '?'}`
 }

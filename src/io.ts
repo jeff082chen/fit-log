@@ -19,6 +19,8 @@ const AI_GUIDE: [string, string][] = [
   ['重量記法', 'kg 一律是實際使用的總重量：兩顆啞鈴＝兩顆加總，一顆啞鈴＝那一顆，槓鈴＝含槓總重。單邊動作記該側使用的總重量。因此不同動作的訓練量（kg×次數）可以直接加總比較。'],
   ['自重動作', '引體類別的所有動作，以及「設定」頁列為「自重動作」的動作：kg 負數＝輔助公斤數（-20＝輔助 20 kg），0＝自重，正數＝加重。有效負重＝體重＋kg；體重(kg) 欄空白時，用當天或之前最近一次身體組成的體重（更早則用最早一筆）。'],
   ['核心', '每組做到力竭，看次數；俄羅斯轉體記左右合計次數。'],
+  ['最後一組力竭', '「最後一組力竭」欄為「是」＝那次最後一組做到力竭。'],
+  ['目標與轉換', '「設定」頁的目標重量／目標組數／目標次數＝該動作目前的訓練目標（目標重量為總重，自重動作輔助為負數）。某次每組都用目標重量（±0.5 kg）、每組次數 ≥ 目標次數、組數 ≥ 目標組數、且最後一組沒有力竭 → 進入「轉換中」，之後最後一組嘗試加重；最後一組比目標重量重、次數 ≥ 目標次數、沒有力竭 → 目標重量提升為該重量。目標起算日之前、取消轉換日（含）之前的紀錄不用來判斷。'],
   ['計算欄', '估算1RM＝max(有效重量×(1＋次數/30))；進步指標＝估算1RM，自重或核心則用總次數；與上次比＝和同動作、同側別的上一筆相比。'],
   ['名稱', '動作與 Cycle 項目若曾改名，紀錄中的名稱已一併更新；同一名稱即同一動作／項目。'],
   ['每日紀錄', '一列＝某天完成的一個項目；沒有紀錄的日期＝休息。「開始新 Cycle」是手動換輪標記。各項目達到「設定」頁的 Cycle 目標後，下一筆自動進入新的一輪。Cycle 欄是輪次。'],
@@ -50,12 +52,12 @@ export function exportXlsx(data: { workouts: Workout[]; logs: DailyLog[]; body: 
     const head = ['日期', '動作', '側別']
     head.push('體重(kg)')
     for (let i = 1; i <= n; i++) head.push(`組${i} kg`, `組${i} 次數`)
-    head.push('備註', '組數(計算)', '總次數(計算)', '最大重量(計算)', '訓練量(計算)', '估算1RM(計算)', '進步指標(計算)', '與上次比(計算)')
+    head.push('備註', '最後一組力竭', '組數(計算)', '總次數(計算)', '最大重量(計算)', '訓練量(計算)', '估算1RM(計算)', '進步指標(計算)', '與上次比(計算)')
     const data_ = list.map((r) => {
       const row: Cell[] = [toDate(r.date), r.exercise, r.side]
       row.push(r.body_weight)
       for (let i = 0; i < n; i++) row.push(r.sets[i]?.kg ?? null, r.sets[i]?.reps ?? null)
-      row.push(r.note, r.m.setCount, r.m.totalReps, r.m.maxKg, r.m.volume, r.m.e1rm, r.m.indicator, r.delta)
+      row.push(r.note, r.sets.some((x) => x.failure) ? '是' : null, r.m.setCount, r.m.totalReps, r.m.maxKg, r.m.volume, r.m.e1rm, r.m.indicator, r.delta)
       return row
     })
     XLSX.utils.book_append_sheet(wb, sheet(`${cat}｜kg 記總重量（兩顆啞鈴請加總）；kg 留空＝同上一組`, head, data_), cat)
@@ -73,6 +75,11 @@ export function exportXlsx(data: { workouts: Workout[]; logs: DailyLog[]; body: 
   for (const e of s.unilateral) setRows.push(['單邊動作', '', e])
   for (const e of s.bodyweight) setRows.push(['自重動作', '', e])
   for (const c of CATEGORIES) setRows.push(['類別對應', c, s.category_items[c]])
+  for (const [name, t] of Object.entries(s.targets)) {
+    setRows.push(['目標重量', name, t.weight], ['目標組數', name, t.sets], ['目標次數', name, t.reps])
+    if (t.since) setRows.push(['目標起算日', name, t.since])
+    if (t.cancelled) setRows.push(['取消轉換日', name, t.cancelled])
+  }
   XLSX.utils.book_append_sheet(wb, sheet('設定', ['類型', '名稱', '值'], setRows), '設定')
   XLSX.utils.book_append_sheet(wb, sheet('AI 解析說明', ['項目', '說明'], AI_GUIDE), 'AI解析說明')
   XLSX.writeFile(wb, `fit-log-${todayStr()}.xlsx`, { compression: true })
@@ -170,6 +177,8 @@ export function parseXlsx(buf: ArrayBuffer): ImportResult {
         if (kg !== null || reps !== null) sets.push({ kg, reps })
       }
       while (sets.length && sets[sets.length - 1].reps === null) sets.pop()
+      const fail = str(get(r, '最後一組力竭'))
+      if (sets.length && (fail === '是' || fail === 'true' || fail === 'TRUE')) sets[sets.length - 1].failure = true
       const side = str(get(r, '側別'))
       out.workouts.push({
         date, category: cat as Category, exercise,
@@ -215,6 +224,14 @@ export function parseXlsx(buf: ArrayBuffer): ImportResult {
       if (k === '動作' && name && str(val)) (ex[name] ??= []).push(str(val)!)
       if (k === '單邊動作' && str(val)) uni.push(str(val)!)
       if (k === '自重動作' && str(val)) bwl.push(str(val)!)
+      if (name && ['目標重量', '目標組數', '目標次數', '目標起算日', '取消轉換日'].includes(k ?? '')) {
+        const t = (out.settings.targets[name] ??= { weight: null, sets: null, reps: null, since: null, cancelled: null })
+        if (k === '目標重量') t.weight = num(val)
+        if (k === '目標組數') t.sets = num(val)
+        if (k === '目標次數') t.reps = num(val)
+        if (k === '目標起算日') t.since = parseDate(val)
+        if (k === '取消轉換日') t.cancelled = parseDate(val)
+      }
       if (k === '類別對應' && name && str(val) && (CATEGORIES as readonly string[]).includes(name)) out.settings.category_items[name as Category] = str(val)!
     }
     out.settings.unilateral = uni
@@ -266,6 +283,7 @@ export function parseJson(text: string): ImportResult {
     unilateral: j.settings?.unilateral ?? DEFAULT_SETTINGS.unilateral,
     bodyweight: j.settings?.bodyweight ?? DEFAULT_SETTINGS.bodyweight,
     category_items: { ...DEFAULT_SETTINGS.category_items, ...(j.settings?.category_items ?? {}) },
+    targets: j.settings?.targets && typeof j.settings.targets === 'object' ? j.settings.targets : {},
   }
   type R = Record<string, unknown>
   // 只取需要的欄位（不帶 id／user_id，避免和資料庫衝突）
