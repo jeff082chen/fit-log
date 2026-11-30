@@ -6,6 +6,11 @@
 - 前端：Vite + React + TypeScript，部署在 GitHub Pages（推送到 `main` 會自動部署）
 - 資料庫：Supabase（Postgres＋登入＋資料列權限，每個帳號只能讀寫自己的資料）
 
+## 文件
+
+- [使用說明](docs/USER_GUIDE.md)：給使用者，說明各功能怎麼操作
+- [系統規格書](docs/SPEC.md)：給開發人員，包含資料模型、計算規則、匯出入格式與部署方式
+
 ## 功能
 
 | 頁面 | 內容 |
