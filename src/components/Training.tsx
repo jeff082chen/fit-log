@@ -97,9 +97,10 @@ export default function Training(props: PageProps) {
                     </b>
                     <LatestIndicator hist={hist} unilateral={uni.has(ex)} />
                   </div>
-                  <LastLine hist={hist} unilateral={uni.has(ex)} />
-                  {t && (t.weight !== null || t.sets || t.reps) && (
+                  {t && (t.weight !== null || t.sets || t.reps) ? (
                     <div className="small target-line">🎯 {fmtTarget(t, isBodyweight(cat, ex, data.settings.bodyweight))}</div>
+                  ) : (
+                    <LastLine hist={hist} unilateral={uni.has(ex)} />
                   )}
                 </button>
               </li>
@@ -315,14 +316,9 @@ function ProgressBanner({ data, exercise, isBW, unilateral, hist, run }: {
     )
   }
   return (
-    <div className="hint up">
-      <div>
-        <b>⬆ 轉換中</b>（{fmtDate(ps.since!).slice(5)} 達標）：最後一組試著加重。
-      </div>
-      <div className="small">
-        目前 {fmtWeight(t.weight, isBW)}・目標 {t.sets} 組 × {t.reps} 下。最後一組加重、做滿 {t.reps} 下且沒有力竭，就會提升目前重量。
-      </div>
-      <button className="link-btn" onClick={cancel}>取消轉換</button>
+    <div className="hint up row between">
+      <b>⬆ 轉換中：最後一組加重</b>
+      <button className="link-btn" onClick={cancel}>取消</button>
     </div>
   )
 }
