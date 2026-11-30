@@ -195,32 +195,3 @@ describe('個人紀錄的估算 1RM', () => {
     expect(bestSets([W(1, 'a', '伏地挺身', '雙', [{ kg: null, reps: 15 }], '推')], null)!.mostReps.e1rm).toBeNull()
   })
 })
-
-describe('過去三次最低總次數', () => {
-  it('取目前重量下最近三次的最低總次數，調低重量的那次不算', async () => {
-    const { recentMinReps } = await import('./logic')
-    const r = (date: string, ...sets: [number | null, number][]) => ({ date, sets: sets.map(([kg, reps]) => ({ kg, reps })) })
-    const rows = [
-      r('11-01', [18, 10], [null, 10], [null, 12]), // 舊重量
-      r('11-04', [20, 10], [null, 10], [null, 8]), // 28
-      r('11-07', [20, 10], [null, 10], [null, 11]), // 31
-      r('11-10', [16, 10], [null, 10], [null, 14]), // 調低：不算
-      r('11-13', [20, 10], [null, 10], [null, 10]), // 30
-      r('11-16', [20, 10], [null, 10], [null, 12]), // 32
-    ]
-    const m = recentMinReps(rows)!
-    expect(m.weight).toBe(20)
-    expect(m.sessions.map((s) => s.date)).toEqual(['11-16', '11-13', '11-07'])
-    expect(m.min).toBe(30)
-  })
-  it('某組中途降重也不算；加重後只看新重量；輔助引體與自重也適用', async () => {
-    const { recentMinReps } = await import('./logic')
-    const r = (date: string, ...sets: [number | null, number][]) => ({ date, sets: sets.map(([kg, reps]) => ({ kg, reps })) })
-    expect(recentMinReps([r('a', [20, 10], [null, 10], [18, 9]), r('b', [20, 10], [null, 9], [null, 8])])!.sessions.map((s) => s.date)).toEqual(['b'])
-    expect(recentMinReps([r('a', [20, 10], [null, 10], [null, 12]), r('b', [22, 10], [null, 10], [null, 6])])).toEqual({ weight: 22, sessions: [{ date: 'b', total: 26 }], min: 26 })
-    // 輔助 -20 → -18（輔助變少＝變重）
-    expect(recentMinReps([r('a', [-20, 5], [null, 5], [null, 6]), r('b', [-18, 5], [null, 5], [null, 4])])!.weight).toBe(-18)
-    expect(recentMinReps([r('a', [null, 25], [null, 20]), r('b', [null, 22], [null, 21])])!.min).toBe(43)
-    expect(recentMinReps([])).toBeNull()
-  })
-})

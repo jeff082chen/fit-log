@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import type { PageProps } from '../App'
 import { deleteRow, insertRows, updateRow } from '../db'
 import {
-  analyzeWorkouts, bestSets, bodyWeightLookup, cascadeKg, fmtDate, IMBALANCE_ALERT, imbalance, isBodyweight, pairSummary, recentMinReps, sessionsOf,
-  type BestSet, type RecentMin, type TrainingSession, type WorkoutRow,
+  analyzeWorkouts, bestSets, bodyWeightLookup, cascadeKg, fmtDate, IMBALANCE_ALERT, imbalance, isBodyweight, pairSummary, sessionsOf,
+  type BestSet, type TrainingSession, type WorkoutRow,
 } from '../logic'
 import { CATEGORIES, CATEGORY_TO_ITEM, type Category, type SetEntry, type Side } from '../types'
 import LineChart from './LineChart'
@@ -182,42 +182,10 @@ function LastLine({ hist, unilateral }: { hist: WorkoutRow[]; unilateral: boolea
   if (!hist.length) return <div className="muted small">尚無紀錄</div>
   const ss = unilateral ? sessionsOf(hist) : sessionsOf(hist.slice(-1))
   const s = ss[ss.length - 1]
-  const mins = (unilateral ? (['左', '右'] as const) : (['雙'] as const)).map((side) => recentMinReps(hist.filter((r) => r.side === side)))
   return (
     <div className="muted small">
       {fmtDate(s.date).slice(5)}：{pairSummary(s)}
       {unilateral && <Balance s={s} inline />}
-      {mins.some(Boolean) && (
-        <div className="minline">
-          近{Math.max(...mins.map((m) => m?.sessions.length ?? 0))}次最低{' '}
-          {unilateral ? `左 ${mins[0]?.min ?? '—'}／右 ${mins[1]?.min ?? '—'}` : mins[0]!.min} 下
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** 過去三次（目前重量）最低總次數 */
-function MinBox({ items, isBW }: { items: { label?: string; m: RecentMin | null }[]; isBW: boolean }) {
-  const shown = items.filter((x) => x.m)
-  if (!shown.length) return null
-  const wtxt = (w: number) => (w < 0 ? `輔助 ${-w} kg` : w === 0 ? (isBW ? '自重' : '無負重') : `${w} kg`)
-  return (
-    <div className="minbox">
-      {shown.map(({ label, m }) => (
-        <div key={label ?? 'b'}>
-          <div className="row between">
-            <span>
-              {label && <b>{label}　</b>}過去 {m!.sessions.length} 次最低總次數
-            </span>
-            <b className="minnum">{m!.min} 下</b>
-          </div>
-          <div className="muted small">
-            {wtxt(m!.weight)}：{m!.sessions.map((x) => `${fmtDate(x.date).slice(5)} ${x.total}`).join('・')}
-          </div>
-        </div>
-      ))}
-      <div className="muted small">只算每組都用目前重量的紀錄，有調低重量的那次不算。</div>
     </div>
   )
 }
@@ -370,7 +338,6 @@ function BilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPro
             <input className="w80" inputMode="decimal" placeholder={defaultBW ? `體重 ${defaultBW}` : '體重'} value={bodyW} onChange={(e) => setBodyW(e.target.value)} />
           </div>
         )}
-        <MinBox items={[{ m: recentMinReps(hist.filter((r) => r.side === '雙' && r.date < (editing?.date ?? date))) }]} isBW={isBW} />
         <table className="sets">
           <thead>
             <tr>
@@ -493,17 +460,10 @@ function UnilateralEditor({ data, st, date, rows, bwAt, onClose, run }: EditorPr
         {lastS && lastS.L && lastS.R && (
           <p className={`hint ${lastIm && lastIm.pct >= IMBALANCE_ALERT ? 'warn' : 'ok'}`}>
             {lastIm && lastIm.pct >= IMBALANCE_ALERT
-              ? `上次${lastIm.weak}側較弱（少 ${lastIm.pct}%）。先讓${lastIm.weak}側追上再加重。`
-              : '⚖ 上次兩側平衡。'}
+              ? `上次${lastIm.weak}側較弱（少 ${lastIm.pct}%）。先讓${lastIm.weak}側追上，兩側都達到目標次數再加重。`
+              : '上次兩側平衡。兩側每組都達到目標次數時，就可以加重。'}
           </p>
         )}
-        <MinBox
-          items={(['左', '右'] as const).map((side) => ({
-            label: side,
-            m: recentMinReps(hist.filter((r) => r.side === side && r.date < (editDate ?? date))),
-          }))}
-          isBW={isBodyweight(category, exercise, data.settings.bodyweight)}
-        />
         <table className="sets uni">
           <thead>
             <tr>
