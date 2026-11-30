@@ -18,7 +18,7 @@ export interface AppData {
 export interface PageProps {
   data: AppData
   reload: () => Promise<void>
-  run: (fn: () => Promise<unknown>, okMsg?: string) => Promise<boolean>
+  run: (fn: () => Promise<unknown>, okMsg?: string | (() => string)) => Promise<boolean>
 }
 
 const TABS = [
@@ -67,14 +67,14 @@ export default function App() {
   }, [session?.user.id, reload])
 
   const run = useCallback(
-    async (fn: () => Promise<unknown>, okMsg?: string) => {
+    async (fn: () => Promise<unknown>, okMsg?: string | (() => string)) => {
       // 上一個動作還在處理時忽略（避免連點造成重複紀錄）
       if (busy.current) return false
       busy.current = true
       try {
         await fn()
         await reload()
-        if (okMsg) show(okMsg)
+        if (okMsg) show(typeof okMsg === 'function' ? okMsg() : okMsg)
         return true
       } catch (e) {
         await reload() // 部分成功時也要讓畫面和雲端一致

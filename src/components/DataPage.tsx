@@ -1,6 +1,6 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { PageProps } from '../App'
-import { deleteIds, insertRows, renameInRecords, saveSettings, supabase } from '../db'
+import { importDataset, listImportBatches, renameEntity, saveSettings, supabase, undoImport, type ImportBatch, type ImportSummary } from '../db'
 import { assignCyclesV, fmtTargetShort, nextVersions, renameExerciseInSettings, renameItemInSettings, sameTargets, todayStr, validateName, versionsOf } from '../logic'
 import type { ImportResult } from '../io'
 
@@ -74,12 +74,20 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
   const [fileName, setFileName] = useState('')
   const [replace, setReplace] = useState(false)
   const [withSettings, setWithSettings] = useState(true)
+  const [skipDup, setSkipDup] = useState(true)
   const [err, setErr] = useState<string | null>(null)
   const [inputKey, setInputKey] = useState(0)
+  const [batches, setBatches] = useState<ImportBatch[]>([])
+  const [batchKey, setBatchKey] = useState(0)
+
+  useEffect(() => {
+    listImportBatches().then(setBatches, () => setBatches([]))
+  }, [batchKey])
 
   const onFile = async (f: File | undefined) => {
     setRes(null)
     setErr(null)
+    setReplace(false) // 每次選檔都從較安全的「追加」開始
     if (!f) return
     setFileName(f.name)
     try {
@@ -92,39 +100,47 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
 
   const doImport = async () => {
     if (!res) return
-    const d = res.data
     if (replace && !confirm('雲端上現有的訓練、每日紀錄和身體組成資料會被檔案內容取代。確定嗎？')) return
-    // 取代模式：先新增檔案內容，全部成功後才刪除舊資料（中途失敗不會遺失資料）
-    const old = { w: data.workouts.map((x) => x.id), l: data.logs.map((x) => x.id), b: data.body.map((x) => x.id) }
-    const ok = await run(async () => {
-      await insertRows('workouts', d.workouts)
-      await insertRows('daily_logs', d.daily_logs)
-      await insertRows('body_metrics', d.body_metrics)
-      if (replace) {
-        await deleteIds('workouts', old.w)
-        await deleteIds('daily_logs', old.l)
-        await deleteIds('body_metrics', old.b)
-      }
-      if (withSettings && res.settingsFound) {
-        const patch = { ...res.settingsPatch }
-        // 舊版 Excel 只有目標、沒有版本：取代模式＝以檔案為準從頭適用；追加模式＝從下一輪起適用，不改寫既有輪次
-        if (patch.cycle_targets && !patch.cycle_versions)
-          patch.cycle_versions = replace ? [] : nextVersions(data.settings, data.logs, patch.cycle_targets, 'next')
-        await saveSettings({ ...data.settings, ...patch })
-      }
-    }, '匯入完成')
-    if (ok) {
-      setRes(null)
-      setInputKey((k) => k + 1)
+    let settings: Settings | null = null
+    if (withSettings && res.settingsFound) {
+      const patch = { ...res.settingsPatch }
+      // 舊版 Excel 只有目標、沒有版本：取代模式＝以檔案為準從頭適用；追加模式＝從下一輪起適用，不改寫既有輪次
+      if (patch.cycle_targets && !patch.cycle_versions)
+        patch.cycle_versions = replace ? [] : nextVersions(data.settings, data.logs, patch.cycle_targets, 'next')
+      settings = { ...data.settings, ...patch }
     }
+    let summary: ImportSummary | null = null
+    // 整個匯入在資料庫的單一交易內完成：任何一步失敗，資料完全不變，可以放心重試
+    const ok = await run(
+      async () => {
+        summary = await importDataset(res.data, replace ? 'replace' : 'append', !replace && skipDup, settings, fileName)
+      },
+      () => {
+        const s_ = summary!
+        const ins = s_.inserted.workouts + s_.inserted.daily_logs + s_.inserted.body_metrics
+        const skp = s_.skipped.workouts + s_.skipped.daily_logs + s_.skipped.body_metrics
+        return `匯入完成：新增 ${ins} 筆${skp ? `，略過 ${skp} 筆重複` : ''}`
+      },
+    )
+    if (ok) setRes(null)
+    // 重新建立選檔欄位，讓同一個檔案可以再選一次（失敗時預覽保留，可直接重試）
+    setInputKey((k) => k + 1)
+    setBatchKey((k) => k + 1)
+  }
+
+  const undo = (b: ImportBatch) => {
+    const n = b.counts.inserted ? b.counts.inserted.workouts + b.counts.inserted.daily_logs + b.counts.inserted.body_metrics : 0
+    if (!confirm(`復原這次匯入？會刪除這次匯入新增的 ${n} 筆紀錄（包含匯入後被修改過的）。`)) return
+    run(() => undoImport(b.id), '已復原這次匯入').then(() => setBatchKey((k) => k + 1))
   }
 
   const dup = res && !replace ? countDup(res, data) : 0
+  const last = batches[0]
 
   return (
     <section className="card">
       <h2>匯入</h2>
-      <p className="muted small">支援這個網頁匯出的 Excel／JSON，以及原本的「重訓紀錄表.xlsx」。</p>
+      <p className="muted small">支援這個網頁匯出的 Excel／JSON，以及舊版 Excel 紀錄表。整個匯入一次完成，中途失敗不會留下部分資料。</p>
       <input key={inputKey} type="file" accept=".xlsx,.json" onChange={(e) => onFile(e.target.files?.[0])} />
       {err && <p className="error">{err}</p>}
       {res && (
@@ -133,10 +149,15 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
             <b>{fileName}</b>：訓練 {res.data.workouts.length}・每日 {res.data.daily_logs.length}・身體 {res.data.body_metrics.length} 筆
             {res.skippedRef > 0 && <span className="muted">（略過 {res.skippedRef} 筆參考值）</span>}
           </p>
-          {dup > 0 && <p className="bad small">⚠ 有 {dup} 筆和現有資料同一天、同內容，加入後會重複。</p>}
           <label className="check">
             <input type="radio" checked={!replace} onChange={() => setReplace(false)} /> 加到現有資料後面
           </label>
+          {!replace && (
+            <label className="check sub">
+              <input type="checkbox" checked={skipDup} onChange={(e) => setSkipDup(e.target.checked)} /> 略過和現有資料完全相同的紀錄
+              {dup > 0 && <span className={skipDup ? 'muted' : 'bad'}>（{skipDup ? `約 ${dup} 筆會被略過` : `⚠ 約 ${dup} 筆會重複`}）</span>}
+            </label>
+          )}
           <label className="check">
             <input type="radio" checked={replace} onChange={() => setReplace(true)} /> 清空雲端資料後匯入（還原備份用）
           </label>
@@ -150,18 +171,46 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
           </button>
         </div>
       )}
+      {last && (
+        <div className="last-import">
+          <div className="small">
+            上次匯入：{new Date(last.created_at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+            {last.file_name && `・${last.file_name}`}・{last.mode === 'replace' ? '取代' : '追加'}
+            {last.counts.inserted && `・新增 ${last.counts.inserted.workouts + last.counts.inserted.daily_logs + last.counts.inserted.body_metrics} 筆`}
+          </div>
+          {last.undone_at ? (
+            <span className="muted small">已復原</span>
+          ) : last.mode === 'append' ? (
+            <button className="ghost small-btn" onClick={() => undo(last)}>復原這次匯入</button>
+          ) : (
+            <span className="muted small">取代匯入無法復原</span>
+          )}
+        </div>
+      )}
     </section>
   )
 }
 
+/** 預估會被略過的筆數（與資料庫相同的比對方式：同內容的筆數取兩邊較少者） */
 function countDup(res: ImportResult, data: PageProps['data']): number {
-  const k1 = new Set(data.workouts.map((w) => `${w.date}|${w.exercise}|${w.side}|${JSON.stringify(w.sets)}`))
-  const k2 = new Set(data.logs.map((l) => `${l.date}|${l.item}`))
-  const k3 = new Set(data.body.map((b) => `${b.date}|${b.weight}`))
+  const canon = (v: unknown): string =>
+    Array.isArray(v) ? `[${v.map(canon).join(',')}]`
+      : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${k}:${canon((v as Record<string, unknown>)[k])}`).join(',')}}`
+        : JSON.stringify(v ?? null)
+  const multi = <T,>(a: T[], b: T[], key: (x: T) => string) => {
+    const m = new Map<string, number>()
+    for (const x of a) m.set(key(x), (m.get(key(x)) ?? 0) + 1)
+    let n = 0
+    for (const x of b) {
+      const c = m.get(key(x)) ?? 0
+      if (c > 0) { n++; m.set(key(x), c - 1) }
+    }
+    return n
+  }
   return (
-    res.data.workouts.filter((w) => k1.has(`${w.date}|${w.exercise}|${w.side}|${JSON.stringify(w.sets)}`)).length +
-    res.data.daily_logs.filter((l) => k2.has(`${l.date}|${l.item}`)).length +
-    res.data.body_metrics.filter((b) => k3.has(`${b.date}|${b.weight}`)).length
+    multi(data.workouts as { date: string; exercise: string; side: string; sets: unknown }[], res.data.workouts, (w) => `${w.date}|${w.exercise}|${w.side}|${canon(w.sets)}`) +
+    multi(data.logs as { date: string; item: string }[], res.data.daily_logs, (l) => `${l.date}|${l.item}`) +
+    multi(data.body as { date: string; weight: number | null; body_fat_pct: number | null; smm: number | null }[], res.data.body_metrics, (b) => `${b.date}|${b.weight}|${b.body_fat_pct}|${b.smm}`)
   )
 }
 
@@ -236,8 +285,7 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
       : `把「${from}」改名為「${to}」，會一併更新 ${n} 筆訓練紀錄。確定嗎？`
     if (!confirm(msg)) return
     run(async () => {
-      await renameInRecords('exercise', from, to)
-      await saveSettings(renameExerciseInSettings(settings, from, to))
+      await renameEntity('exercise', from, to, renameExerciseInSettings(settings, from, to))
     }, merging ? '已合併' : '已改名')
   }
   const setList = (cat: Category, list: string[]) => setS({ ...s, exercises: { ...s.exercises, [cat]: list } })
@@ -275,8 +323,7 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
       : `把「${from}」改名為「${to}」，會一併更新 ${n} 筆每日紀錄。確定嗎？`
     if (!confirm(msg)) return
     run(async () => {
-      await renameInRecords('item', from, to)
-      await saveSettings(renameItemInSettings(settings, from, to))
+      await renameEntity('item', from, to, renameItemInSettings(settings, from, to))
     }, merging ? '已合併' : '已改名')
   }
   const setT = (i: number, patch: Partial<Settings['cycle_targets'][number]>) =>

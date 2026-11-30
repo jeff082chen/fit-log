@@ -89,6 +89,20 @@ fit-log/
 
 **`body_metrics`**：一列＝一次身體組成量測（`date`、`weight`、`body_fat_pct`、`smm`）。
 
+三張紀錄表另有 `import_batch uuid`：由匯入寫入的紀錄會帶上該次匯入的批次 id，手動新增的紀錄為 null。
+
+**`import_batches`**：每次匯入一列（`id`、`created_at`、`mode`＝append／replace、`file_name`、`counts`＝匯入結果、`undone_at`＝復原時間）。
+
+### 3.1.1 資料庫函式
+
+以下函式皆為 `security invoker`（以呼叫者身分執行，RLS 照常生效），且只授權給 `authenticated`。每個函式在單一交易內完成，任何一步失敗就整個復原。
+
+| 函式 | 說明 |
+|---|---|
+| `import_dataset(p_data jsonb, p_mode text, p_skip_duplicates boolean, p_settings jsonb, p_file_name text) → jsonb` | 匯入。`p_data = { workouts, daily_logs, body_metrics }`。取代模式先刪除呼叫者的全部紀錄；追加模式可略過重複（見 8.3）。`p_settings` 不為 null 時一併寫入設定。回傳 `{ batch, inserted, skipped, deleted }`（各含三張表的筆數），並記錄到 `import_batches` |
+| `undo_import(p_batch uuid) → jsonb` | 復原某次**追加**匯入：刪除該批次寫入的紀錄並標記 `undone_at`。取代匯入、已復原的批次會拋出錯誤 |
+| `rename_entity(p_kind text, p_from text, p_to text, p_settings jsonb) → int` | 改名或合併：`p_kind = 'exercise'` 更新 `workouts.exercise`，`'item'` 更新 `daily_logs.item`，並寫入新設定。回傳更新筆數 |
+
 ### 3.2 `settings.exercises` 的擴充鍵
 
 為了不改資料表結構，下列設定存放在 `exercises` jsonb 內（讀取時以 `_` 開頭的鍵不視為類別）：
@@ -238,11 +252,13 @@ App 由底部四個分頁組成：**看板、訓練、身體、資料**。最後
 **匯出**：Excel、JSON（格式見第 8 節）。檔名 `fit-log-YYYY-MM-DD.xlsx／.json`。
 
 **匯入**（支援 `.xlsx`、`.json`）
-- 選檔後先顯示預覽：各類筆數、略過的參考值筆數、與現有資料重複的筆數（同日期＋同內容）。
+- 選檔後先顯示預覽：各類筆數、略過的參考值筆數、預估會被略過（或重複）的筆數。每次選檔預設為追加模式。
 - 模式：
-  - **加到現有資料後面**。
-  - **清空雲端資料後匯入**：先新增檔案內容，全部成功後才刪除舊資料（依 id），中途失敗不會遺失既有資料。
+  - **加到現有資料後面**：可勾選「略過和現有資料完全相同的紀錄」（預設勾選）。
+  - **清空雲端資料後匯入**：以檔案內容取代所有紀錄。
 - 「一併匯入設定」：僅覆蓋檔案中存在的設定欄位（見 8.3），其他保留目前設定。
+- 匯入透過 `import_dataset` 在單一交易內完成；失敗時資料完全不變，預覽保留，可直接重試。完成後顯示新增與略過的筆數。
+- **上次匯入**：顯示最近一次匯入的時間、檔名、模式與新增筆數。追加匯入可「復原這次匯入」（`undo_import`），會刪除該批次新增的紀錄（包含匯入後被修改過的）；取代匯入無法復原。
 
 **設定**（本機編輯，按「儲存設定」才寫入；「還原」放棄變更）
 - 身高（100–250 cm）、出生日期。
@@ -256,7 +272,7 @@ App 由底部四個分頁組成：**看板、訓練、身體、資料**。最後
 
 **改名**（動作與 Cycle 項目皆適用，立即寫入雲端）
 - 有未儲存的設定變更時禁止改名。
-- 先顯示受影響筆數並確認，再依序：更新所有紀錄中的名稱 → 更新設定。可重複執行（中途失敗再改一次即補完）。
+- 先顯示受影響筆數並確認，再以 `rename_entity` 在單一交易內更新所有紀錄中的名稱與設定。
 - 新名稱已存在＝合併：
   - 動作：不可跨類別合併；合併後保留目標名稱原本的目標設定。
   - Cycle 項目：保留原有項目的目標次數；自動記錄對應與所有目標版本同步改名。
@@ -405,6 +421,8 @@ App 由底部四個分頁組成：**看板、訓練、身體、資料**。最後
   - 本系統匯出的 Excel（有「設定」工作表）或 JSON：視為完整設定。
   - 舊版 Excel 紀錄表（有「使用說明」「Cycle看板」「動作清單」工作表）：只套用讀到的身高、出生日期、Cycle 目標、動作清單，其他設定保留。檔案中的 Cycle 目標沒有版本資訊：取代模式下從頭適用；追加模式下以「從下一輪起」新增版本，不改寫既有輪次。
 - 原始的匯入順序即寫入順序，因此同一天內的先後（`id` 順序）會被保留。
+- 略過重複（追加模式）：以內容比對，鍵為 workouts（日期、動作、側別、sets）、daily_logs（日期、項目）、body_metrics（日期、體重、體脂率、骨骼肌量；null 視為相同）。`sets` 以 jsonb 比較（鍵順序、20 與 20.0 視為相同）。以「多重集合」處理：現有 N 筆相同內容時，檔案中的前 N 筆會被略過，其餘照常匯入；因此檔案內本來就有的合法重複不會被誤刪。
+- 請求大小：整個檔案以一次請求送出（不分批，才能維持單一交易）。超過伺服器限制時顯示「檔案太大」。
 
 ---
 
@@ -419,7 +437,8 @@ npm run build      # 輸出到 dist/
 ```
 
 - **CI／部署**：`.github/workflows/deploy.yml` 在 `main` 推送時執行 `npm ci` → `npm test` → `npm run build`，並以 GitHub Pages Actions 部署 `dist/`。儲存庫的 Pages 來源需設為「GitHub Actions」。
-- **資料庫變更**：修改 `supabase/schema.sql` 並保持可重複執行；需在 Supabase SQL Editor 手動執行。可行時優先以 `settings.exercises` 的擴充鍵或 `sets` jsonb 承載新設定，避免改動資料表。
+- **資料庫變更**：修改 `supabase/schema.sql` 並保持可重複執行（既有資料不受影響）；需在 Supabase SQL Editor 手動執行，**先執行 SQL 再部署依賴它的前端**。前端呼叫資料庫函式時若找不到函式，會提示「資料庫尚未更新」。可行時優先以 `settings.exercises` 的擴充鍵或 `sets` jsonb 承載新設定，避免改動資料表。
+- **SQL 測試**：可在本機 Postgres 建立 `auth.uid()`、`authenticated`／`anon` 角色的替身後執行 `schema.sql`，再以 `set role authenticated` 與 `request.jwt.claim.sub` 模擬登入者測試函式。
 - **計算邏輯**：新增或修改規則時請放在 `logic.ts` 並補上單元測試。
 
 ---
@@ -430,4 +449,4 @@ npm run build      # 輸出到 dist/
 - 同一動作、同一天、同一側若有多筆紀錄，合併顯示（單邊 session）時只會顯示最後一筆。
 - iOS 加到主畫面後下載檔案，可能先開啟預覽，需從分享選單存檔。
 - Supabase 免費方案的專案長時間未使用可能被暫停，需到 Supabase 後台恢復。
-- 改名與匯入由前端分多次請求完成，非單一交易；已設計為可重複執行或先新增後刪除，以降低中途失敗的影響。
+- 一般的新增、編輯、刪除（例如單邊動作同時寫入左右兩筆、存檔後提升目前重量）仍由前端分次請求完成，非單一交易；匯入、復原匯入與改名則在資料庫交易內完成。

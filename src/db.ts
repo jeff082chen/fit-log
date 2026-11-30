@@ -76,16 +76,85 @@ export async function loadSettings(): Promise<Settings> {
   }
 }
 
+/** 設定轉成資料表的欄位：擴充設定存在 exercises 欄位以 _ 開頭的鍵（不需要改資料表結構） */
+export function settingsRow(s: Settings) {
+  const { unilateral, bodyweight, category_items, targets, cycle_versions, height_cm, birth_date, cycle_targets, exercises } = s
+  return {
+    height_cm,
+    birth_date,
+    cycle_targets,
+    exercises: { ...exercises, _unilateral: unilateral, _bodyweight: bodyweight, _category_items: category_items, _targets: targets, _cycle_versions: cycle_versions },
+  }
+}
+
 export async function saveSettings(s: Settings): Promise<void> {
-  const { unilateral, bodyweight, category_items, targets, cycle_versions, ...rest } = s
-  // 擴充設定存在 exercises 欄位以 _ 開頭的鍵（不需要改資料表結構）
-  const { error } = await supabase.from('settings').upsert({
-    user_id: await userId(),
-    ...rest,
-    exercises: { ...rest.exercises, _unilateral: unilateral, _bodyweight: bodyweight, _category_items: category_items, _targets: targets, _cycle_versions: cycle_versions },
-    updated_at: new Date().toISOString(),
-  })
+  const { error } = await supabase.from('settings').upsert({ user_id: await userId(), ...settingsRow(s), updated_at: new Date().toISOString() })
   fail(error)
+}
+
+// ---------- 交易式操作（資料庫函式，見 supabase/schema.sql） ----------
+async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.rpc(fn, args)
+  if (error) {
+    if (error.code === 'PGRST202' || /could not find the function/i.test(error.message))
+      throw new Error('資料庫尚未更新：請先在 Supabase 的 SQL Editor 執行最新的 supabase/schema.sql')
+    if (/payload too large|request entity too large/i.test(error.message)) throw new Error('檔案太大，無法一次匯入')
+    throw new Error(error.message)
+  }
+  return data as T
+}
+
+type Counts = { workouts: number; daily_logs: number; body_metrics: number }
+export interface ImportSummary {
+  batch: string
+  inserted: Counts
+  skipped: Counts
+  deleted: Counts
+}
+
+/** 匯入（單一交易）：追加或取代；追加時可略過與現有資料完全相同的紀錄 */
+export function importDataset(
+  data: { workouts: object[]; daily_logs: object[]; body_metrics: object[] },
+  mode: 'append' | 'replace',
+  skipDuplicates: boolean,
+  settings: Settings | null,
+  fileName: string,
+): Promise<ImportSummary> {
+  return rpc('import_dataset', {
+    p_data: data,
+    p_mode: mode,
+    p_skip_duplicates: skipDuplicates,
+    p_settings: settings ? settingsRow(settings) : null,
+    p_file_name: fileName,
+  })
+}
+
+export interface ImportBatch {
+  id: string
+  created_at: string
+  mode: 'append' | 'replace'
+  file_name: string | null
+  counts: Partial<ImportSummary>
+  undone_at: string | null
+}
+
+export async function listImportBatches(limit = 3): Promise<ImportBatch[]> {
+  const { data, error } = await supabase.from('import_batches').select('*').order('created_at', { ascending: false }).limit(limit)
+  if (error) {
+    if (/import_batches/.test(error.message) && /(does not exist|could not find)/i.test(error.message)) return []
+    fail(error)
+  }
+  return (data ?? []) as ImportBatch[]
+}
+
+/** 復原某次追加匯入（單一交易） */
+export function undoImport(batch: string): Promise<Counts> {
+  return rpc('undo_import', { p_batch: batch })
+}
+
+/** 改名或合併（單一交易）：更新所有紀錄中的名稱並寫入新設定 */
+export function renameEntity(kind: 'exercise' | 'item', from: string, to: string, settings: Settings): Promise<number> {
+  return rpc('rename_entity', { p_kind: kind, p_from: from, p_to: to, p_settings: settingsRow(settings) })
 }
 
 export async function insertRows<T extends object>(table: Table, rows: T[]): Promise<void> {
@@ -103,21 +172,4 @@ export async function updateRow<T extends object>(table: Table, id: number, patc
 export async function deleteRow(table: Table, id: number): Promise<void> {
   const { error } = await supabase.from(table).delete().eq('id', id)
   fail(error)
-}
-
-/** 改名：把所有紀錄裡的舊名稱換成新名稱（可重複執行） */
-export async function renameInRecords(kind: 'exercise' | 'item', from: string, to: string): Promise<void> {
-  const { error } =
-    kind === 'exercise'
-      ? await supabase.from('workouts').update({ exercise: to }).eq('exercise', from)
-      : await supabase.from('daily_logs').update({ item: to }).eq('item', from)
-  fail(error)
-}
-
-/** 依 id 刪除（分批） */
-export async function deleteIds(table: Table, ids: number[]): Promise<void> {
-  for (let i = 0; i < ids.length; i += 200) {
-    const { error } = await supabase.from(table).delete().in('id', ids.slice(i, i + 200))
-    fail(error)
-  }
 }
