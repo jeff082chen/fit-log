@@ -87,8 +87,9 @@ declare t text;
 begin
   foreach t in array array['settings','workouts','daily_logs','body_metrics','import_batches'] loop
     execute format('drop policy if exists "own rows" on public.%I', t);
+    -- (select auth.uid()) 讓每次查詢只計算一次（Supabase 效能建議）
     execute format('create policy "own rows" on public.%I for all to authenticated
-                    using (user_id = auth.uid()) with check (user_id = auth.uid())', t);
+                    using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()))', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
   end loop;
 end $$;
