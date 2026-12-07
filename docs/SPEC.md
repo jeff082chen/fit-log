@@ -93,7 +93,7 @@ fit-log/
 
 **`food_logs`**：一列＝一餐中的一項食物，欄位與寫入規範見 3.7。
 
-`workouts`、`daily_logs`、`body_metrics` 另有 `import_batch uuid`：由匯入寫入的紀錄會帶上該次匯入的批次 id，手動新增的紀錄為 null。
+四張紀錄表（`workouts`、`daily_logs`、`body_metrics`、`food_logs`）另有 `import_batch uuid`：由匯入寫入的紀錄會帶上該次匯入的批次 id，手動新增的紀錄為 null。
 
 **`import_batches`**：每次匯入一列（`id`、`created_at`、`mode`＝append／replace、`file_name`、`counts`＝匯入結果、`undone_at`＝復原時間）。
 
@@ -103,7 +103,7 @@ fit-log/
 
 | 函式 | 說明 |
 |---|---|
-| `import_dataset(p_data jsonb, p_mode text, p_skip_duplicates boolean, p_settings jsonb, p_file_name text) → jsonb` | 匯入。`p_data = { workouts, daily_logs, body_metrics }`。取代模式先刪除呼叫者的全部紀錄；追加模式可略過重複（見 8.3）。`p_settings` 不為 null 時一併寫入設定。回傳 `{ batch, inserted, skipped, deleted }`（各含三張表的筆數），並記錄到 `import_batches` |
+| `import_dataset(p_data jsonb, p_mode text, p_skip_duplicates boolean, p_settings jsonb, p_file_name text) → jsonb` | 匯入。`p_data = { workouts, daily_logs, body_metrics, food_logs? }`。取代模式先刪除呼叫者的訓練、每日紀錄、身體組成；`p_data` 含 `food_logs` 鍵時也刪除飲食紀錄。追加模式可略過重複（見 8.3）。`p_settings` 不為 null 時一併寫入設定。回傳 `{ batch, inserted, skipped, deleted }`（各含四張表的筆數），並記錄到 `import_batches` |
 | `undo_import(p_batch uuid) → jsonb` | 復原某次**追加**匯入：刪除該批次寫入的紀錄並標記 `undone_at`。取代匯入、已復原的批次會拋出錯誤 |
 | `rename_entity(p_kind text, p_from text, p_to text, p_settings jsonb) → int` | 改名或合併：`p_kind = 'exercise'` 更新 `workouts.exercise`，`'item'` 更新 `daily_logs.item`，並寫入新設定。回傳更新筆數 |
 
@@ -167,7 +167,7 @@ type LogKey = { date: string; seq: number }   // 每日紀錄在時間軸上的�
 
 ### 3.7 `food_logs`（飲食紀錄）
 
-網頁不提供新增、編輯、刪除；資料由 AI 透過資料庫連線寫入，修正也由 AI 依使用者指示以 SQL 更新或刪除。
+網頁不提供單筆新增、編輯、刪除；資料由 AI 透過資料庫連線寫入，修正也由 AI 依使用者指示以 SQL 更新或刪除。飲食紀錄是完整匯出入的一部分（見第 8 節）。
 
 | 欄位 | 型別 | 說明 |
 |---|---|---|
@@ -452,7 +452,7 @@ App 由底部四個分頁組成：**看板、訓練、身體、資料**。最後
 | 每日紀錄 | 日期、項目、備註、Cycle |
 | 身體組成 | 日期、體重(kg)、體脂率(%)、骨骼肌量(kg)、年齡、去脂體重、FFMI、標準化FFMI |
 | 設定 | 類型／名稱／值，每列一筆：`身高(cm)`、`出生日期`、`Cycle目標`、`Cycle版本`（值為 JSON：`{"from":"YYYY-MM-DD#序號"或null,"inclusive":bool,"targets":[...]}`）、`動作`、`單邊動作`、`自重動作`、`類別對應`、`目標重量`、`目標組數`、`目標次數`、`目標起算日`、`取消轉換日` |
-| 飲食明細 | 日期、時間、餐別、食物、份量、熱量(kcal)、蛋白質／脂肪／飽和脂肪／碳水／糖／膳食纖維(g)、鈉(mg)、其他營養素（JSON）、來源、備註。依日期、時間排序（有飲食紀錄時才有此頁） |
+| 飲食明細 | 日期、時間、餐別、食物、份量、熱量(kcal)、蛋白質／脂肪／飽和脂肪／碳水／糖／膳食纖維(g)、鈉(mg)、其他營養素（JSON）、來源、備註。依日期、時間排序。完整匯出一律包含此頁（沒有紀錄時只有表頭） |
 | 每日營養 | 日期、品項數、熱量與各營養素合計、不完整的營養素、三大營養素熱量占比、體重、蛋白質 g/kg（只列有紀錄的日子） |
 | AI解析說明 | 給 AI 讀取檔案時參考的欄位與規則說明 |
 
@@ -466,7 +466,7 @@ App 由底部四個分頁組成：**看板、訓練、身體、資料**。最後
   "workouts": [...], "daily_logs": [...], "body_metrics": [...], "food_logs": [...] }
 ```
 
-紀錄不含 `id`、`user_id`、`created_at`。匯入時只取已知欄位；`food_logs` 不會被匯入（見 8.3）。
+紀錄不含 `id`、`user_id`、`created_at`。匯入時只取已知欄位。
 
 ### 8.3 匯入
 
@@ -475,8 +475,9 @@ App 由底部四個分頁組成：**看板、訓練、身體、資料**。最後
   - 本系統匯出的 Excel（有「設定」工作表）或 JSON：視為完整設定。
   - 舊版 Excel 紀錄表（有「使用說明」「Cycle看板」「動作清單」工作表）：只套用讀到的身高、出生日期、Cycle 目標、動作清單，其他設定保留。檔案中的 Cycle 目標沒有版本資訊：取代模式下從頭適用；追加模式下以「從下一輪起」新增版本，不改寫既有輪次。
 - 原始的匯入順序即寫入順序，因此同一天內的先後（`id` 順序）會被保留。
-- 略過重複（追加模式）：以內容比對，鍵為 workouts（日期、動作、側別、sets）、daily_logs（日期、項目）、body_metrics（日期、體重、體脂率、骨骼肌量；null 視為相同）。`sets` 以 jsonb 比較（鍵順序、20 與 20.0 視為相同）。以「多重集合」處理：現有 N 筆相同內容時，檔案中的前 N 筆會被略過，其餘照常匯入；因此檔案內本來就有的合法重複不會被誤刪。
-- 飲食紀錄不在匯入範圍內：匯入不讀取「飲食明細」與 JSON 的 `food_logs`，取代匯入也不會刪除 `food_logs`。需要從備份還原飲食紀錄時，由 AI 以 SQL 寫入。
+- 略過重複（追加模式）：以內容比對，鍵為 workouts（日期、動作、側別、sets）、daily_logs（日期、項目）、body_metrics（日期、體重、體脂率、骨骼肌量；null 視為相同）、food_logs（所有內容欄位：日期、時間、餐別、食物、份量、熱量、各營養素、extra、來源、備註；null 視為相同）。`sets` 以 jsonb 比較（鍵順序、20 與 20.0 視為相同）。以「多重集合」處理：現有 N 筆相同內容時，檔案中的前 N 筆會被略過，其餘照常匯入；因此檔案內本來就有的合法重複不會被誤刪。
+- 飲食紀錄：讀取 Excel 的「飲食明細」頁或 JSON 的 `food_logs`。缺日期、食物或熱量（或熱量為負）的列略過；餐別、來源不在允許值內時視為空白；營養素為負數時視為空白；時間接受 `HH:MM`、`HH:MM:SS` 或 Excel 時間值；「其他營養素」欄為 JSON。
+- 檔案沒有飲食資料（沒有「飲食明細」頁或 JSON 沒有 `food_logs` 鍵，例如加入飲食功能前的備份）時，取代匯入**保留**現有飲食紀錄；有飲食資料時（即使是 0 筆）以檔案為準。
 - 請求大小：整個檔案以一次請求送出（不分批，才能維持單一交易）。超過伺服器限制時顯示「檔案太大」。
 
 ---
@@ -504,5 +505,5 @@ npm run build      # 輸出到 dist/
 - 同一動作、同一天、同一側若有多筆紀錄，合併顯示（單邊 session）時只會顯示最後一筆。
 - iOS 加到主畫面後下載檔案，可能先開啟預覽，需從分享選單存檔。
 - Supabase 免費方案的專案長時間未使用可能被暫停，需到 Supabase 後台恢復。
-- 飲食紀錄無法在網頁上新增、編輯、刪除，也無法透過匯入還原（見 3.7、8.3）。
+- 飲食紀錄無法在網頁上逐筆新增、編輯、刪除（見 3.7）。
 - 一般的新增、編輯、刪除（例如單邊動作同時寫入左右兩筆、存檔後提升目前重量）仍由前端分次請求完成，非單一交易；匯入、復原匯入與改名則在資料庫交易內完成。

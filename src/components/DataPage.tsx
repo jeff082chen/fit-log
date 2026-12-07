@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useState } from 'react'
 import type { PageProps } from '../App'
-import { importDataset, listImportBatches, renameEntity, saveSettings, supabase, undoImport, type ImportBatch, type ImportSummary } from '../db'
+import { importDataset, listImportBatches, renameEntity, saveSettings, supabase, total, undoImport, type ImportBatch, type ImportSummary } from '../db'
 import { assignCyclesV, fmtTargetShort, nextVersions, renameExerciseInSettings, renameItemInSettings, sameTargets, todayStr, validateName, versionsOf } from '../logic'
 import type { ImportResult } from '../io'
 
 // xlsx 套件較大，只在匯入／匯出時才載入
 const io = () => import('../io')
-import { CATEGORIES, type Category, type ExerciseTarget, type Settings } from '../types'
+import { CATEGORIES, type Category, type ExerciseTarget, type FoodLog, type Settings } from '../types'
 
 export default function DataPage({ data, run, email }: PageProps & { email: string }) {
   return (
@@ -100,7 +100,8 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
 
   const doImport = async () => {
     if (!res) return
-    if (replace && !confirm('雲端上現有的訓練、每日紀錄和身體組成資料會被檔案內容取代。確定嗎？')) return
+    const hasFood = res.data.food_logs !== undefined
+    if (replace && !confirm(`雲端上現有的訓練、每日紀錄、身體組成${hasFood ? '和飲食' : ''}資料會被檔案內容取代${hasFood ? '' : '（檔案沒有飲食資料，現有飲食紀錄會保留）'}。確定嗎？`)) return
     let settings: Settings | null = null
     if (withSettings && res.settingsFound) {
       const patch = { ...res.settingsPatch }
@@ -117,8 +118,8 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
       },
       () => {
         const s_ = summary!
-        const ins = s_.inserted.workouts + s_.inserted.daily_logs + s_.inserted.body_metrics
-        const skp = s_.skipped.workouts + s_.skipped.daily_logs + s_.skipped.body_metrics
+        const ins = total(s_.inserted)
+        const skp = total(s_.skipped)
         return `匯入完成：新增 ${ins} 筆${skp ? `，略過 ${skp} 筆重複` : ''}`
       },
     )
@@ -129,7 +130,7 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
   }
 
   const undo = (b: ImportBatch) => {
-    const n = b.counts.inserted ? b.counts.inserted.workouts + b.counts.inserted.daily_logs + b.counts.inserted.body_metrics : 0
+    const n = total(b.counts.inserted)
     if (!confirm(`復原這次匯入？會刪除這次匯入新增的 ${n} 筆紀錄（包含匯入後被修改過的）。`)) return
     run(() => undoImport(b.id), '已復原這次匯入').then(() => setBatchKey((k) => k + 1))
   }
@@ -140,13 +141,14 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
   return (
     <section className="card">
       <h2>匯入</h2>
-      <p className="muted small">支援這個網頁匯出的 Excel／JSON，以及舊版 Excel 紀錄表。整個匯入一次完成，中途失敗不會留下部分資料。飲食紀錄不在匯入範圍內，取代匯入也不會刪除它。</p>
+      <p className="muted small">支援這個網頁匯出的 Excel／JSON，以及舊版 Excel 紀錄表。整個匯入一次完成，中途失敗不會留下部分資料。</p>
       <input key={inputKey} type="file" accept=".xlsx,.json" onChange={(e) => onFile(e.target.files?.[0])} />
       {err && <p className="error">{err}</p>}
       {res && (
         <div className="import-preview">
           <p>
-            <b>{fileName}</b>：訓練 {res.data.workouts.length}・每日 {res.data.daily_logs.length}・身體 {res.data.body_metrics.length} 筆
+            <b>{fileName}</b>：訓練 {res.data.workouts.length}・每日 {res.data.daily_logs.length}・身體 {res.data.body_metrics.length}
+            {res.data.food_logs ? `・飲食 ${res.data.food_logs.length}` : ''} 筆
             {res.skippedRef > 0 && <span className="muted">（略過 {res.skippedRef} 筆參考值）</span>}
           </p>
           <label className="check">
@@ -161,6 +163,7 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
           <label className="check">
             <input type="radio" checked={replace} onChange={() => setReplace(true)} /> 清空雲端資料後匯入（還原備份用）
           </label>
+          {replace && !res.data.food_logs && <p className="muted small">這個檔案沒有飲食資料：現有飲食紀錄會保留。</p>}
           {res.settingsFound && (
             <label className="check">
               <input type="checkbox" checked={withSettings} onChange={(e) => setWithSettings(e.target.checked)} /> 一併匯入設定（身高、出生日期、Cycle 目標、動作清單）
@@ -176,7 +179,7 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
           <div className="small">
             上次匯入：{new Date(last.created_at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
             {last.file_name && `・${last.file_name}`}・{last.mode === 'replace' ? '取代' : '追加'}
-            {last.counts.inserted && `・新增 ${last.counts.inserted.workouts + last.counts.inserted.daily_logs + last.counts.inserted.body_metrics} 筆`}
+            {last.counts.inserted && `・新增 ${total(last.counts.inserted)} 筆`}
           </div>
           {last.undone_at ? (
             <span className="muted small">已復原</span>
@@ -189,6 +192,14 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
       )}
     </section>
   )
+}
+
+/** 飲食重複比對鍵（與資料庫相同：所有內容欄位） */
+const FOOD_KEYS = ['date', 'time', 'meal', 'item', 'amount', 'kcal', 'protein_g', 'fat_g', 'sat_fat_g', 'carbs_g', 'sugar_g', 'fiber_g', 'sodium_mg', 'extra', 'source', 'note'] as const
+function foodKey(f: Omit<FoodLog, 'id'>): string {
+  const canon = (v: unknown): string =>
+    v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${k}:${canon((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v ?? null)
+  return FOOD_KEYS.map((k) => canon(f[k])).join('|')
 }
 
 /** 預估會被略過的筆數（與資料庫相同的比對方式：同內容的筆數取兩邊較少者） */
@@ -210,7 +221,8 @@ function countDup(res: ImportResult, data: PageProps['data']): number {
   return (
     multi(data.workouts as { date: string; exercise: string; side: string; sets: unknown }[], res.data.workouts, (w) => `${w.date}|${w.exercise}|${w.side}|${canon(w.sets)}`) +
     multi(data.logs as { date: string; item: string }[], res.data.daily_logs, (l) => `${l.date}|${l.item}`) +
-    multi(data.body as { date: string; weight: number | null; body_fat_pct: number | null; smm: number | null }[], res.data.body_metrics, (b) => `${b.date}|${b.weight}|${b.body_fat_pct}|${b.smm}`)
+    multi(data.body as { date: string; weight: number | null; body_fat_pct: number | null; smm: number | null }[], res.data.body_metrics, (b) => `${b.date}|${b.weight}|${b.body_fat_pct}|${b.smm}`) +
+    multi(data.foods as Omit<FoodLog, 'id'>[], res.data.food_logs ?? [], foodKey)
   )
 }
 

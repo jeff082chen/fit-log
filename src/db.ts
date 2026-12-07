@@ -124,7 +124,10 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   return data as T
 }
 
-type Counts = { workouts: number; daily_logs: number; body_metrics: number }
+/** food_logs：資料庫更新前的舊匯入紀錄沒有這個鍵 */
+export type Counts = { workouts: number; daily_logs: number; body_metrics: number; food_logs?: number }
+export const total = (c: Partial<Counts> | undefined): number =>
+  c ? (c.workouts ?? 0) + (c.daily_logs ?? 0) + (c.body_metrics ?? 0) + (c.food_logs ?? 0) : 0
 export interface ImportSummary {
   batch: string
   inserted: Counts
@@ -132,9 +135,10 @@ export interface ImportSummary {
   deleted: Counts
 }
 
-/** 匯入（單一交易）：追加或取代；追加時可略過與現有資料完全相同的紀錄 */
+/** 匯入（單一交易）：追加或取代；追加時可略過與現有資料完全相同的紀錄。
+ *  data 沒有 food_logs 時，取代模式保留現有飲食紀錄 */
 export function importDataset(
-  data: { workouts: object[]; daily_logs: object[]; body_metrics: object[] },
+  data: { workouts: object[]; daily_logs: object[]; body_metrics: object[]; food_logs?: object[] },
   mode: 'append' | 'replace',
   skipDuplicates: boolean,
   settings: Settings | null,

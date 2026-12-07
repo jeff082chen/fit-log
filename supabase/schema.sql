@@ -85,6 +85,7 @@ create index if not exists food_logs_user_date on public.food_logs (user_id, dat
 alter table public.workouts add column if not exists import_batch uuid;
 alter table public.daily_logs add column if not exists import_batch uuid;
 alter table public.body_metrics add column if not exists import_batch uuid;
+alter table public.food_logs add column if not exists import_batch uuid;
 
 create table if not exists public.import_batches (
   id uuid primary key default gen_random_uuid(),
@@ -126,7 +127,9 @@ end $$;
 -- 以呼叫者身分執行（security invoker），資料列權限照常生效。
 -- ============================================================
 
--- 匯入（追加或取代）。p_data: { workouts: [...], daily_logs: [...], body_metrics: [...] }
+-- 匯入（追加或取代）。p_data: { workouts: [...], daily_logs: [...], body_metrics: [...], food_logs?: [...] }
+-- 取代模式：workouts／daily_logs／body_metrics 一律先清空；food_logs 只在 p_data 含有 food_logs 鍵時才清空
+-- （檔案沒有飲食資料時保留現有飲食紀錄，避免用舊備份還原時誤刪）。
 -- 追加模式且 p_skip_duplicates 時，略過與現有資料完全相同的紀錄（以「多重集合」比對：
 -- 現有 N 筆相同內容時，檔案中的前 N 筆相同內容會被略過，其餘照常匯入）。
 create or replace function public.import_dataset(
@@ -147,8 +150,9 @@ declare
   t_w int := coalesce(jsonb_array_length(p_data->'workouts'), 0);
   t_l int := coalesce(jsonb_array_length(p_data->'daily_logs'), 0);
   t_b int := coalesce(jsonb_array_length(p_data->'body_metrics'), 0);
-  n_w int := 0; n_l int := 0; n_b int := 0;
-  d_w int := 0; d_l int := 0; d_b int := 0;
+  t_f int := coalesce(jsonb_array_length(p_data->'food_logs'), 0);
+  n_w int := 0; n_l int := 0; n_b int := 0; n_f int := 0;
+  d_w int := 0; d_l int := 0; d_b int := 0; d_f int := 0;
   result jsonb;
 begin
   if uid is null then raise exception '尚未登入'; end if;
@@ -160,6 +164,9 @@ begin
     delete from workouts where user_id = uid;     get diagnostics d_w = row_count;
     delete from daily_logs where user_id = uid;   get diagnostics d_l = row_count;
     delete from body_metrics where user_id = uid; get diagnostics d_b = row_count;
+    if p_data ? 'food_logs' then
+      delete from food_logs where user_id = uid; get diagnostics d_f = row_count;
+    end if;
   end if;
 
   with src as (
@@ -215,6 +222,36 @@ begin
   order by n.ord;
   get diagnostics n_b = row_count;
 
+  -- 飲食：以所有內容欄位比對重複（數值 20 與 20.0 視為相同）
+  with src as (
+    select ord, (e->>'date')::date as d, nullif(e->>'time', '')::time as tm, nullif(e->>'meal', '') as meal,
+           e->>'item' as item, nullif(e->>'amount', '') as amount, (e->>'kcal')::numeric as kcal,
+           (e->>'protein_g')::numeric as protein_g, (e->>'fat_g')::numeric as fat_g, (e->>'sat_fat_g')::numeric as sat_fat_g,
+           (e->>'carbs_g')::numeric as carbs_g, (e->>'sugar_g')::numeric as sugar_g, (e->>'fiber_g')::numeric as fiber_g,
+           (e->>'sodium_mg')::numeric as sodium_mg,
+           case when jsonb_typeof(e->'extra') = 'object' then e->'extra' else '{}'::jsonb end as extra,
+           nullif(e->>'source', '') as source, nullif(e->>'note', '') as note
+    from jsonb_array_elements(coalesce(p_data->'food_logs', '[]'::jsonb)) with ordinality as t(e, ord)
+  ), keyed as (
+    select s.*, jsonb_build_array(d, tm, meal, item, amount, kcal, protein_g, fat_g, sat_fat_g, carbs_g,
+                                  sugar_g, fiber_g, sodium_mg, extra, source, note) as k
+    from src s
+  ), numbered as (
+    select k.*, row_number() over (partition by k order by ord) as rn from keyed k
+  ), existing as (
+    select jsonb_build_array(f.date, f.time, f.meal, f.item, f.amount, f.kcal, f.protein_g, f.fat_g, f.sat_fat_g, f.carbs_g,
+                             f.sugar_g, f.fiber_g, f.sodium_mg, f.extra, f.source, f.note) as k, count(*) as c
+    from food_logs f where dedupe and f.user_id = uid group by 1
+  )
+  insert into food_logs (user_id, date, time, meal, item, amount, kcal, protein_g, fat_g, sat_fat_g, carbs_g,
+                         sugar_g, fiber_g, sodium_mg, extra, source, note, import_batch)
+  select uid, n.d, n.tm, n.meal, n.item, n.amount, n.kcal, n.protein_g, n.fat_g, n.sat_fat_g, n.carbs_g,
+         n.sugar_g, n.fiber_g, n.sodium_mg, n.extra, n.source, n.note, batch
+  from numbered n left join existing x on x.k = n.k
+  where n.rn > coalesce(x.c, 0)
+  order by n.ord;
+  get diagnostics n_f = row_count;
+
   if p_settings is not null then
     insert into settings (user_id, height_cm, birth_date, cycle_targets, exercises, updated_at)
     values (uid, (p_settings->>'height_cm')::numeric, (p_settings->>'birth_date')::date,
@@ -226,9 +263,9 @@ begin
 
   result := jsonb_build_object(
     'batch', batch,
-    'inserted', jsonb_build_object('workouts', n_w, 'daily_logs', n_l, 'body_metrics', n_b),
-    'skipped', jsonb_build_object('workouts', t_w - n_w, 'daily_logs', t_l - n_l, 'body_metrics', t_b - n_b),
-    'deleted', jsonb_build_object('workouts', d_w, 'daily_logs', d_l, 'body_metrics', d_b)
+    'inserted', jsonb_build_object('workouts', n_w, 'daily_logs', n_l, 'body_metrics', n_b, 'food_logs', n_f),
+    'skipped', jsonb_build_object('workouts', t_w - n_w, 'daily_logs', t_l - n_l, 'body_metrics', t_b - n_b, 'food_logs', t_f - n_f),
+    'deleted', jsonb_build_object('workouts', d_w, 'daily_logs', d_l, 'body_metrics', d_b, 'food_logs', d_f)
   );
   update import_batches set counts = result where id = batch;
   return result;
@@ -245,7 +282,7 @@ as $$
 declare
   uid uuid := auth.uid();
   b import_batches;
-  n_w int; n_l int; n_b int;
+  n_w int; n_l int; n_b int; n_f int;
 begin
   if uid is null then raise exception '尚未登入'; end if;
   select * into b from import_batches where id = p_batch and user_id = uid;
@@ -255,8 +292,9 @@ begin
   delete from workouts where user_id = uid and import_batch = p_batch;     get diagnostics n_w = row_count;
   delete from daily_logs where user_id = uid and import_batch = p_batch;   get diagnostics n_l = row_count;
   delete from body_metrics where user_id = uid and import_batch = p_batch; get diagnostics n_b = row_count;
+  delete from food_logs where user_id = uid and import_batch = p_batch;    get diagnostics n_f = row_count;
   update import_batches set undone_at = now() where id = p_batch;
-  return jsonb_build_object('workouts', n_w, 'daily_logs', n_l, 'body_metrics', n_b);
+  return jsonb_build_object('workouts', n_w, 'daily_logs', n_l, 'body_metrics', n_b, 'food_logs', n_f);
 end;
 $$;
 

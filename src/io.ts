@@ -3,6 +3,7 @@ import { analyzeBody, analyzeWorkouts, assignCyclesV, bodyWeightLookup, fmtKey, 
 import {
   CATEGORIES, DEFAULT_SETTINGS, SIDES,
   NUTRIENTS,
+  FOOD_SOURCES, MEALS,
   type BodyMetric, type Category, type DailyLog, type FoodLog, type SetEntry, type Settings, type Side, type Workout,
 } from './types'
 
@@ -11,6 +12,8 @@ export interface Dataset {
   workouts: Omit<Workout, 'id'>[]
   daily_logs: Omit<DailyLog, 'id'>[]
   body_metrics: Omit<BodyMetric, 'id'>[]
+  /** undefined＝檔案沒有飲食資料（取代匯入時保留現有飲食紀錄） */
+  food_logs?: Omit<FoodLog, 'id'>[]
 }
 
 const AI_GUIDE: [string, string][] = [
@@ -87,7 +90,8 @@ export function exportXlsx(data: { workouts: Workout[]; logs: DailyLog[]; body: 
     if (t.since) setRows.push(['目標起算日', name, t.since])
     if (t.cancelled) setRows.push(['取消轉換日', name, t.cancelled])
   }
-  if (data.foods.length) appendFoodSheets(wb, data.foods, bodyWeightLookup(data.body))
+  // 一律輸出飲食頁（即使沒有紀錄），讓檔案明確表示「飲食＝這些」，取代匯入時才會一致
+  appendFoodSheets(wb, data.foods, bodyWeightLookup(data.body))
   XLSX.utils.book_append_sheet(wb, sheet('設定', ['類型', '名稱', '值'], setRows), '設定')
   XLSX.utils.book_append_sheet(wb, sheet('AI 解析說明', ['項目', '說明'], AI_GUIDE), 'AI解析說明')
   XLSX.writeFile(wb, `fit-log-${todayStr()}.xlsx`, { compression: true })
@@ -147,6 +151,47 @@ export function exportFoodXlsx(foods: FoodLog[], bw: (date: string) => number | 
 }
 
 // ---------- 匯入 ----------
+/** 飲食明細的欄位 → 欄名（去空白後） */
+const FOOD_COLS: [string, string][] = [
+  ['date', '日期'], ['time', '時間'], ['meal', '餐別'], ['item', '食物'], ['amount', '份量'], ['kcal', '熱量(kcal)'],
+  ...NUTRIENTS.map((n): [string, string] => [n.key, `${n.label}(${n.unit})`]),
+  ['extra', '其他營養素'], ['source', '來源'], ['note', '備註'],
+]
+
+/** 時間：'12:40'、'12:40:00'、Excel 的一天比例（0.5＝12:00）→ 'HH:MM' */
+function parseTime(v: unknown): string | null {
+  if (v === null || v === undefined || v === '') return null
+  const p = (n: number) => String(n).padStart(2, '0')
+  if (typeof v === 'number' && v >= 0 && v < 1) {
+    const m = Math.round(v * 1440)
+    return `${p(Math.floor(m / 60) % 24)}:${p(m % 60)}`
+  }
+  if (v instanceof Date) return `${p(v.getHours())}:${p(v.getMinutes())}`
+  const m = String(v).trim().match(/^(\d{1,2}):(\d{2})/)
+  return m && +m[1] < 24 && +m[2] < 60 ? `${p(+m[1])}:${m[2]}` : null
+}
+
+/** 一筆飲食紀錄的欄位檢查與整理；缺日期、食物或熱量時回傳 null */
+function normFood(r: Record<string, unknown>): Omit<FoodLog, 'id'> | null {
+  const date = parseDate(r.date)
+  const item = str(r.item)
+  const kcal = num(r.kcal)
+  if (!date || !item || kcal === null || kcal < 0) return null
+  const nonNeg = (v: unknown) => { const n = num(v); return n !== null && n >= 0 ? n : null }
+  const meal = str(r.meal)
+  const source = str(r.source)
+  const extra = r.extra && typeof r.extra === 'object' && !Array.isArray(r.extra) ? (r.extra as FoodLog['extra']) : {}
+  return {
+    date, time: parseTime(r.time),
+    meal: (MEALS as readonly string[]).includes(meal ?? '') ? (meal as FoodLog['meal']) : null,
+    item, amount: str(r.amount), kcal,
+    protein_g: nonNeg(r.protein_g), fat_g: nonNeg(r.fat_g), sat_fat_g: nonNeg(r.sat_fat_g), carbs_g: nonNeg(r.carbs_g),
+    sugar_g: nonNeg(r.sugar_g), fiber_g: nonNeg(r.fiber_g), sodium_mg: nonNeg(r.sodium_mg),
+    extra,
+    source: (FOOD_SOURCES as readonly string[]).includes(source ?? '') ? (source as FoodLog['source']) : null,
+    note: str(r.note),
+  }
+}
 const norm = (v: unknown) => String(v ?? '').replace(/\s|\(計算\)/g, '')
 
 function parseDate(v: unknown): string | null {
@@ -244,6 +289,20 @@ export function parseXlsx(buf: ArrayBuffer): ImportResult {
       const weight = pick(r, '體重(kg)')
       if (!date || weight === null) continue
       out.body_metrics.push({ date, weight, body_fat_pct: pick(r, '體脂率(%)', '體脂肪率(%)'), smm: pick(r, '骨骼肌量(kg)') })
+    }
+  }
+
+  const ft = table(wb.Sheets['飲食明細'], ['日期', '食物', '熱量(kcal)'])
+  if (ft) {
+    out.food_logs = []
+    for (const r of ft.rows) {
+      const o: Record<string, unknown> = {}
+      for (const [k, h] of FOOD_COLS) if (ft.col.has(h)) o[k] = r[ft.col.get(h)!]
+      if (typeof o.extra === 'string') {
+        try { o.extra = JSON.parse(o.extra) } catch { o.extra = {} }
+      }
+      const f = normFood(o)
+      if (f) out.food_logs.push(f)
     }
   }
 
@@ -346,8 +405,11 @@ export function parseJson(text: string): ImportResult {
   const body_metrics = ((j.body_metrics ?? []) as R[]).map((b) => ({
     date: String(b.date), weight: num(b.weight), body_fat_pct: num(b.body_fat_pct), smm: num(b.smm),
   }))
+  const food_logs = Array.isArray(j.food_logs)
+    ? (j.food_logs as R[]).map(normFood).filter((f): f is Omit<FoodLog, 'id'> => f !== null)
+    : undefined
   return {
-    data: { settings, workouts, daily_logs, body_metrics },
+    data: { settings, workouts, daily_logs, body_metrics, ...(food_logs ? { food_logs } : {}) },
     skippedRef: 0,
     settingsFound: !!j.settings,
     settingsPatch: j.settings ? settings : {},
