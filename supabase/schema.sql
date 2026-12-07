@@ -55,6 +55,32 @@ create table if not exists public.body_metrics (
   created_at timestamptz not null default now()
 );
 
+-- 飲食紀錄：一列 = 一餐中的一項食物。由 AI 依照片與描述判斷後直接寫入（app 只讀取）。
+-- 營養素單位：克（sodium_mg 為毫克）；null = 不知道（不是 0）。
+-- source：標示 = 包裝營養標示；官方 = 店家公布的營養資料；估算 = 依照片與描述估計
+create table if not exists public.food_logs (
+  id bigint generated always as identity primary key,
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  date date not null,
+  time time,
+  meal text check (meal in ('早餐','午餐','晚餐','點心','宵夜')),
+  item text not null,
+  amount text,
+  kcal numeric not null check (kcal >= 0),
+  protein_g numeric check (protein_g >= 0),
+  fat_g numeric check (fat_g >= 0),
+  sat_fat_g numeric check (sat_fat_g >= 0),
+  carbs_g numeric check (carbs_g >= 0),
+  sugar_g numeric check (sugar_g >= 0),
+  fiber_g numeric check (fiber_g >= 0),
+  sodium_mg numeric check (sodium_mg >= 0),
+  extra jsonb not null default '{}'::jsonb,
+  source text check (source in ('標示','官方','估算')),
+  note text,
+  created_at timestamptz not null default now()
+);
+create index if not exists food_logs_user_date on public.food_logs (user_id, date);
+
 -- 匯入批次：每次匯入一個批次，紀錄帶上批次 id，可用來復原某次匯入
 alter table public.workouts add column if not exists import_batch uuid;
 alter table public.daily_logs add column if not exists import_batch uuid;
@@ -81,11 +107,12 @@ alter table public.workouts enable row level security;
 alter table public.daily_logs enable row level security;
 alter table public.body_metrics enable row level security;
 alter table public.import_batches enable row level security;
+alter table public.food_logs enable row level security;
 
 do $$
 declare t text;
 begin
-  foreach t in array array['settings','workouts','daily_logs','body_metrics','import_batches'] loop
+  foreach t in array array['settings','workouts','daily_logs','body_metrics','import_batches','food_logs'] loop
     execute format('drop policy if exists "own rows" on public.%I', t);
     -- (select auth.uid()) 讓每次查詢只計算一次（Supabase 效能建議）
     execute format('create policy "own rows" on public.%I for all to authenticated

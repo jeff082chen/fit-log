@@ -27,12 +27,12 @@ export default function DataPage({ data, run, email }: PageProps & { email: stri
 
 function ExportCard({ data }: Pick<PageProps, 'data'>) {
   const [busy, setBusy] = useState(false)
-  const n = data.workouts.length + data.logs.length + data.body.length
+  const n = data.workouts.length + data.logs.length + data.body.length + data.foods.length
   return (
     <section className="card">
       <h2>匯出</h2>
       <p className="muted small">
-        訓練 {data.workouts.length}・每日 {data.logs.length}・身體 {data.body.length} 筆。Excel 適合給 AI 分析或自己看，JSON 適合完整備份。
+        訓練 {data.workouts.length}・每日 {data.logs.length}・身體 {data.body.length}・飲食 {data.foods.length} 筆。Excel 適合給 AI 分析或自己看，JSON 適合完整備份。
       </p>
       <div className="row gap">
         <button
@@ -140,7 +140,7 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
   return (
     <section className="card">
       <h2>匯入</h2>
-      <p className="muted small">支援這個網頁匯出的 Excel／JSON，以及舊版 Excel 紀錄表。整個匯入一次完成，中途失敗不會留下部分資料。</p>
+      <p className="muted small">支援這個網頁匯出的 Excel／JSON，以及舊版 Excel 紀錄表。整個匯入一次完成，中途失敗不會留下部分資料。飲食紀錄不在匯入範圍內，取代匯入也不會刪除它。</p>
       <input key={inputKey} type="file" accept=".xlsx,.json" onChange={(e) => onFile(e.target.files?.[0])} />
       {err && <p className="error">{err}</p>}
       {res && (

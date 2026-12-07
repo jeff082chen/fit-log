@@ -1,4 +1,4 @@
-import { RESET, type BodyMetric, type CycleTarget, type CycleVersion, type DailyLog, type ExerciseTarget, type LogKey, type SetEntry, type Settings, type Workout } from './types'
+import { NUTRIENTS, RESET, type FoodLog, type NutrientKey, type BodyMetric, type CycleTarget, type CycleVersion, type DailyLog, type ExerciseTarget, type LogKey, type SetEntry, type Settings, type Workout } from './types'
 
 // ---------- 日期 ----------
 export function todayStr(d = new Date()): string {
@@ -539,4 +539,82 @@ export function fmtTarget(t: ExerciseTarget, isBW: boolean): string {
 export function fmtTargetShort(t: ExerciseTarget, isBW: boolean): string {
   const w = t.weight === null ? '—' : t.weight < 0 ? `輔助${-t.weight}` : t.weight === 0 && isBW ? '自重' : `${isBW ? '+' : ''}${t.weight}kg`
   return `${w} ${t.sets ?? '?'}×${t.reps ?? '?'}`
+}
+
+// ---------- 飲食 ----------
+/** 一天的營養合計。unknown[k]＝該營養素沒有資料的品項數（>0 時合計是下限） */
+export interface DayNutrition {
+  date: string
+  count: number
+  kcal: number
+  sum: Record<NutrientKey, number>
+  unknown: Record<NutrientKey, number>
+}
+
+const emptyNut = (): Record<NutrientKey, number> =>
+  Object.fromEntries(NUTRIENTS.map((n) => [n.key, 0])) as Record<NutrientKey, number>
+
+/** 依日期加總（只有有紀錄的日子，日期遞增） */
+export function foodDays(foods: FoodLog[]): DayNutrition[] {
+  const map = new Map<string, DayNutrition>()
+  for (const f of foods) {
+    let d = map.get(f.date)
+    if (!d) map.set(f.date, (d = { date: f.date, count: 0, kcal: 0, sum: emptyNut(), unknown: emptyNut() }))
+    d.count++
+    d.kcal += f.kcal
+    for (const { key } of NUTRIENTS) {
+      const v = f[key]
+      if (v === null || v === undefined) d.unknown[key]++
+      else d.sum[key] += v
+    }
+  }
+  return [...map.values()].sort((a, b) => (a.date < b.date ? -1 : 1))
+}
+
+/** 三大營養素的熱量占比（以 4/9/4 kcal/g 換算，占三者合計的比例）；缺資料時回傳 null */
+export function macroPct(d: Pick<DayNutrition, 'sum' | 'unknown'>): { p: number; f: number; c: number } | null {
+  if (d.unknown.protein_g || d.unknown.fat_g || d.unknown.carbs_g) return null
+  const p = d.sum.protein_g * 4
+  const f = d.sum.fat_g * 9
+  const c = d.sum.carbs_g * 4
+  const t = p + f + c
+  return t > 0 ? { p: p / t, f: f / t, c: c / t } : null
+}
+
+/** 區間內「有紀錄的日子」的平均（沒紀錄的日子不當成 0） */
+export function avgDays(days: DayNutrition[]): { n: number; kcal: number; sum: Record<NutrientKey, number> } | null {
+  if (!days.length) return null
+  const sum = emptyNut()
+  for (const d of days) for (const { key } of NUTRIENTS) sum[key] += d.sum[key] / days.length
+  return { n: days.length, kcal: days.reduce((a, d) => a + d.kcal, 0) / days.length, sum }
+}
+
+/** 往前 window 天（含當天）內有紀錄日子的平均熱量 */
+export function rollingKcal(days: DayNutrition[], window = 7): { x: string; y: number }[] {
+  return days.map((d) => {
+    const inWin = days.filter((e) => e.date <= d.date && daysBetween(e.date, d.date) < window)
+    return { x: d.date, y: inWin.reduce((a, e) => a + e.kcal, 0) / inWin.length }
+  })
+}
+
+const MEAL_ORDER: Record<string, number> = { 早餐: 0, 午餐: 1, 點心: 2, 晚餐: 3, 宵夜: 4 }
+/** 同一天的品項依餐別分組（早餐→午餐→點心→晚餐→宵夜→其他），組內依時間（沒填時間的排後面）、再依寫入順序 */
+export function groupMeals(foods: FoodLog[]): { label: string; items: FoodLog[]; kcal: number }[] {
+  const groups = new Map<string, { label: string; items: FoodLog[]; kcal: number }>()
+  for (const f of foods) {
+    const label = f.meal ?? '其他'
+    const g = groups.get(label) ?? { label, items: [], kcal: 0 }
+    groups.set(label, g)
+    g.items.push(f)
+    g.kcal += f.kcal
+  }
+  const out = [...groups.values()].sort((a, b) => (MEAL_ORDER[a.label] ?? 9) - (MEAL_ORDER[b.label] ?? 9))
+  for (const g of out) g.items.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99') || a.id - b.id)
+  return out
+}
+
+/** yyyy-mm-dd 加減天數 */
+export function addDays(s: string, n: number): string {
+  const d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10) + n))
+  return d.toISOString().slice(0, 10)
 }

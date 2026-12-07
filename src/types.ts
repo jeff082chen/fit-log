@@ -123,3 +123,43 @@ export const DEFAULT_SETTINGS: Settings = {
   category_items: { ...CATEGORY_TO_ITEM },
   targets: {},
 }
+
+// ---------- 飲食 ----------
+export const MEALS = ['早餐', '午餐', '點心', '晚餐', '宵夜'] as const
+export type Meal = (typeof MEALS)[number]
+export const FOOD_SOURCES = ['標示', '官方', '估算'] as const
+export type FoodSource = (typeof FOOD_SOURCES)[number]
+
+/** 一列＝一餐中的一項食物（由 AI 寫入，app 只讀取）。營養素 null＝不知道（不是 0） */
+export interface FoodLog {
+  id: number
+  date: string
+  /** HH:MM（可能為 null） */
+  time: string | null
+  meal: Meal | null
+  item: string
+  amount: string | null
+  kcal: number
+  protein_g: number | null
+  fat_g: number | null
+  sat_fat_g: number | null
+  carbs_g: number | null
+  sugar_g: number | null
+  fiber_g: number | null
+  sodium_mg: number | null
+  /** 其他營養素，例如 {"cholesterol_mg": 150, "calcium_mg": 200} */
+  extra: Record<string, number | string>
+  source: FoodSource | null
+  note: string | null
+}
+
+export const NUTRIENTS = [
+  { key: 'protein_g', label: '蛋白質', unit: 'g' },
+  { key: 'fat_g', label: '脂肪', unit: 'g' },
+  { key: 'sat_fat_g', label: '飽和脂肪', unit: 'g' },
+  { key: 'carbs_g', label: '碳水', unit: 'g' },
+  { key: 'sugar_g', label: '糖', unit: 'g' },
+  { key: 'fiber_g', label: '膳食纖維', unit: 'g' },
+  { key: 'sodium_mg', label: '鈉', unit: 'mg' },
+] as const
+export type NutrientKey = (typeof NUTRIENTS)[number]['key']

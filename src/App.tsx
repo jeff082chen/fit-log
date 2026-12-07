@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { loadAll, supabase } from './db'
-import { DEFAULT_SETTINGS, type BodyMetric, type DailyLog, type Settings, type Workout } from './types'
+import { DEFAULT_SETTINGS, type BodyMetric, type DailyLog, type FoodLog, type Settings, type Workout } from './types'
 import Login from './components/Login'
 import Dashboard from './components/Dashboard'
 import Training from './components/Training'
 import Body from './components/Body'
+import Nutrition from './components/Nutrition'
 import DataPage from './components/DataPage'
 
 export interface AppData {
   workouts: Workout[]
   logs: DailyLog[]
   body: BodyMetric[]
+  foods: FoodLog[]
   settings: Settings
 }
 
@@ -25,11 +27,12 @@ const TABS = [
   { id: 'dash', label: '看板', icon: '◎' },
   { id: 'train', label: '訓練', icon: '🏋' },
   { id: 'body', label: '身體', icon: '⚖' },
+  { id: 'food', label: '飲食', icon: '🍽' },
   { id: 'data', label: '資料', icon: '⇅' },
 ] as const
 type Tab = (typeof TABS)[number]['id']
 
-const EMPTY: AppData = { workouts: [], logs: [], body: [], settings: DEFAULT_SETTINGS }
+const EMPTY: AppData = { workouts: [], logs: [], body: [], foods: [], settings: DEFAULT_SETTINGS }
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
@@ -108,6 +111,8 @@ export default function App() {
           <Training {...props} />
         ) : tab === 'body' ? (
           <Body {...props} />
+        ) : tab === 'food' ? (
+          <Nutrition {...props} />
         ) : (
           <DataPage {...props} email={session.user.email ?? ''} />
         )}

@@ -296,3 +296,44 @@ describe('Cycle 目標版本（快照）', () => {
     expect(r.cycle_versions.map((v) => v.targets.map((t) => t.item))).toEqual([['胸', '拉'], ['胸', '拉']])
   })
 })
+
+describe('飲食', () => {
+  const F = (id: number, date: string, kcal: number, p: number | null, f: number | null, c: number | null, extra: Partial<import('./types').FoodLog> = {}): import('./types').FoodLog => ({
+    id, date, time: null, meal: null, item: `x${id}`, amount: null, kcal,
+    protein_g: p, fat_g: f, sat_fat_g: null, carbs_g: c, sugar_g: null, fiber_g: null, sodium_mg: null,
+    extra: {}, source: '估算', note: null, ...extra,
+  })
+  it('依日期加總；缺資料計數；占比', async () => {
+    const { foodDays, macroPct } = await import('./logic')
+    const d = foodDays([F(1, '2026-12-02', 500, 30, 20, 50), F(2, '2026-12-01', 300, 10, null, 40), F(3, '2026-12-02', 200, 10, 0, 40)])
+    expect(d.map((x) => x.date)).toEqual(['2026-12-01', '2026-12-02'])
+    expect(d[1]).toMatchObject({ count: 2, kcal: 700 })
+    expect(d[1].sum.protein_g).toBe(40)
+    expect(d[0].unknown.fat_g).toBe(1)
+    expect(macroPct(d[0])).toBeNull() // 脂肪缺資料 → 不算占比
+    const p = macroPct(d[1])!
+    expect(p.p + p.f + p.c).toBeCloseTo(1)
+    expect(p.f).toBeCloseTo(180 / (160 + 180 + 360))
+  })
+  it('平均只算有紀錄的日子；7 日移動平均跨過沒紀錄的日子', async () => {
+    const { foodDays, avgDays, rollingKcal } = await import('./logic')
+    const d = foodDays([F(1, '2026-12-01', 2000, 100, 60, 200), F(2, '2026-12-05', 1000, 50, 30, 100), F(3, '2026-12-09', 3000, 150, 90, 300)])
+    expect(avgDays(d)!.kcal).toBe(2000)
+    expect(avgDays([])).toBeNull()
+    expect(rollingKcal(d).map((x) => x.y)).toEqual([2000, 1500, 2000]) // 12/09：12/03~12/09 內只有 12/05、12/09
+  })
+  it('餐別分組與排序；日期加減', async () => {
+    const { groupMeals, addDays } = await import('./logic')
+    const g = groupMeals([
+      F(1, 'd', 100, 1, 1, 1, { meal: '晚餐', time: '19:00' }),
+      F(2, 'd', 200, 1, 1, 1, { meal: '早餐' }),
+      F(3, 'd', 300, 1, 1, 1, { meal: '早餐', time: '08:00' }),
+      F(4, 'd', 50, 1, 1, 1),
+    ])
+    expect(g.map((x) => x.label)).toEqual(['早餐', '晚餐', '其他'])
+    expect(g[0].items.map((x) => x.id)).toEqual([3, 2])
+    expect(g[0].kcal).toBe(500)
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
+    expect(addDays('2026-03-01', -1)).toBe('2026-02-28')
+  })
+})

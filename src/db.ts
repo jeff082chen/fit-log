@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { DEFAULT_SETTINGS, type BodyMetric, type DailyLog, type Settings, type Workout } from './types'
+import { DEFAULT_SETTINGS, NUTRIENTS, type BodyMetric, type DailyLog, type FoodLog, type Settings, type Workout } from './types'
 
 // 這兩個值是 Supabase 設計給前端使用的公開設定；資料由登入＋資料列權限（RLS）保護。
 export const SUPABASE_URL = 'https://pagfhiqhoxschnzwnbak.supabase.co'
@@ -10,6 +10,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
 })
 
 type Table = 'workouts' | 'daily_logs' | 'body_metrics'
+type ReadTable = Table | 'food_logs'
 
 async function userId(): Promise<string> {
   const { data } = await supabase.auth.getSession()
@@ -23,7 +24,7 @@ function fail(error: { message: string } | null): void {
 }
 
 /** 分頁抓取全部資料（Supabase 單次上限 1000 列） */
-async function fetchAll<T>(table: Table): Promise<T[]> {
+async function fetchAll<T>(table: ReadTable): Promise<T[]> {
   const out: T[] = []
   const page = 1000
   for (let from = 0; ; from += page) {
@@ -37,14 +38,33 @@ async function fetchAll<T>(table: Table): Promise<T[]> {
 
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number(v))
 
-export async function loadAll(): Promise<{ workouts: Workout[]; logs: DailyLog[]; body: BodyMetric[]; settings: Settings }> {
-  const [workouts, logs, body, settings] = await Promise.all([
+/** 飲食紀錄（資料表尚未建立時回傳空陣列，不影響其他頁面） */
+async function loadFoods(): Promise<FoodLog[]> {
+  try {
+    const rows = await fetchAll<FoodLog>('food_logs')
+    return rows.map((f) => ({
+      ...f,
+      time: f.time ? f.time.slice(0, 5) : null,
+      kcal: Number(f.kcal),
+      ...Object.fromEntries(NUTRIENTS.map((n) => [n.key, numOrNull(f[n.key])])),
+      extra: f.extra && typeof f.extra === 'object' ? f.extra : {},
+    }))
+  } catch (e) {
+    if (/food_logs/.test((e as Error).message)) return []
+    throw e
+  }
+}
+
+export async function loadAll(): Promise<{ workouts: Workout[]; logs: DailyLog[]; body: BodyMetric[]; foods: FoodLog[]; settings: Settings }> {
+  const [workouts, logs, body, foods, settings] = await Promise.all([
     fetchAll<Workout>('workouts'),
     fetchAll<DailyLog>('daily_logs'),
     fetchAll<BodyMetric>('body_metrics'),
+    loadFoods(),
     loadSettings(),
   ])
   return {
+    foods,
     workouts: workouts.map((w) => ({ ...w, body_weight: numOrNull(w.body_weight) })),
     logs,
     body: body.map((b) => ({ ...b, weight: numOrNull(b.weight), body_fat_pct: numOrNull(b.body_fat_pct), smm: numOrNull(b.smm) })),

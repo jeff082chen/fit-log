@@ -1,8 +1,9 @@
 import * as XLSX from 'xlsx'
-import { analyzeBody, analyzeWorkouts, assignCyclesV, bodyWeightLookup, fmtKey, parseKey, todayStr, versionsOf } from './logic'
+import { analyzeBody, analyzeWorkouts, assignCyclesV, bodyWeightLookup, fmtKey, foodDays, macroPct, parseKey, todayStr, versionsOf } from './logic'
 import {
   CATEGORIES, DEFAULT_SETTINGS, SIDES,
-  type BodyMetric, type Category, type DailyLog, type SetEntry, type Settings, type Side, type Workout,
+  NUTRIENTS,
+  type BodyMetric, type Category, type DailyLog, type FoodLog, type SetEntry, type Settings, type Side, type Workout,
 } from './types'
 
 export interface Dataset {
@@ -25,6 +26,8 @@ const AI_GUIDE: [string, string][] = [
   ['名稱', '動作與 Cycle 項目若曾改名，紀錄中的名稱已一併更新；同一名稱即同一動作／項目。'],
   ['每日紀錄', '一列＝某天完成的一個項目；沒有紀錄的日期＝休息。「開始新 Cycle」是手動換輪標記。本輪各項目達到目標次數後，下一筆自動進入新的一輪。Cycle 欄是輪次（已依各輪當時的目標計算）。'],
   ['Cycle 目標版本', '「設定」頁的「Cycle版本」列是目標的歷史快照：from＝生效起點（日期#當天第幾筆，0 起算；null＝從頭），inclusive＝是否包含起點那一輪。每一輪在開始時採用起點在它之前（或相同且 inclusive）的最新版本，整輪都用該版本判斷是否完成。沒有版本列時，所有輪次都用「Cycle目標」。'],
+  ['飲食明細', '一列＝一餐中的一項食物。欄位：日期、時間、餐別（早餐／午餐／點心／晚餐／宵夜）、食物、份量、熱量(kcal)、蛋白質／脂肪／飽和脂肪／碳水／糖／膳食纖維(g)、鈉(mg)、其他營養素（JSON）、來源、備註。營養素空白＝不知道（不是 0）。來源：標示＝包裝營養標示，官方＝店家公布資料，估算＝依照片與描述估計（誤差較大）。'],
+  ['每日營養', '「飲食明細」依日期加總，只列有紀錄的日子（沒有列＝沒記錄，不是沒吃）。「不完整的營養素」列出當天有品項缺資料的營養素，這些營養素的合計為下限。熱量占比以蛋白質 4、脂肪 9、碳水 4 kcal/g 換算，占三者合計的比例。蛋白質(g/kg) 用當天或之前最近一次身體組成的體重。'],
   ['身體組成', '輸入：日期、體重、體脂率、骨骼肌量。計算：年齡、去脂體重＝體重×(1－體脂率)、FFMI＝去脂體重÷身高²、標準化 FFMI＝FFMI＋6.1×(1.8－身高 m)。身高與出生日期在「設定」頁。'],
 ]
 
@@ -43,7 +46,7 @@ function sheet(title: string, head: string[], rows: Cell[][]): XLSX.WorkSheet {
   return ws
 }
 
-export function exportXlsx(data: { workouts: Workout[]; logs: DailyLog[]; body: BodyMetric[]; settings: Settings }): void {
+export function exportXlsx(data: { workouts: Workout[]; logs: DailyLog[]; body: BodyMetric[]; foods: FoodLog[]; settings: Settings }): void {
   const wb = XLSX.utils.book_new()
   const s = data.settings
   const rows = analyzeWorkouts(data.workouts, bodyWeightLookup(data.body), s.bodyweight)
@@ -84,12 +87,13 @@ export function exportXlsx(data: { workouts: Workout[]; logs: DailyLog[]; body: 
     if (t.since) setRows.push(['目標起算日', name, t.since])
     if (t.cancelled) setRows.push(['取消轉換日', name, t.cancelled])
   }
+  if (data.foods.length) appendFoodSheets(wb, data.foods, bodyWeightLookup(data.body))
   XLSX.utils.book_append_sheet(wb, sheet('設定', ['類型', '名稱', '值'], setRows), '設定')
   XLSX.utils.book_append_sheet(wb, sheet('AI 解析說明', ['項目', '說明'], AI_GUIDE), 'AI解析說明')
   XLSX.writeFile(wb, `fit-log-${todayStr()}.xlsx`, { compression: true })
 }
 
-export function exportJson(data: { workouts: Workout[]; logs: DailyLog[]; body: BodyMetric[]; settings: Settings }): void {
+export function exportJson(data: { workouts: Workout[]; logs: DailyLog[]; body: BodyMetric[]; foods: FoodLog[]; settings: Settings }): void {
   const strip = <T extends { id: number }>(r: T) => {
     const { id: _id, ...rest } = r as T & { user_id?: string; created_at?: string }
     delete (rest as { user_id?: string }).user_id
@@ -102,6 +106,7 @@ export function exportJson(data: { workouts: Workout[]; logs: DailyLog[]; body: 
     workouts: data.workouts.map(strip),
     daily_logs: data.logs.map(strip),
     body_metrics: data.body.map(strip),
+    food_logs: data.foods.map(strip),
   }
   const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' })
   const a = document.createElement('a')
@@ -109,6 +114,36 @@ export function exportJson(data: { workouts: Workout[]; logs: DailyLog[]; body: 
   a.download = `fit-log-${todayStr()}.json`
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+// ---------- 飲食 ----------
+function appendFoodSheets(wb: XLSX.WorkBook, foods: FoodLog[], bw: (date: string) => number | null): void {
+  const sorted = [...foods].sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '99').localeCompare(b.time ?? '99') || a.id - b.id)
+  const nutHead = NUTRIENTS.map((n) => `${n.label}(${n.unit})`)
+  const detail = sheet('飲食明細｜營養素空白＝不知道（不是 0）', ['日期', '時間', '餐別', '食物', '份量', '熱量(kcal)', ...nutHead, '其他營養素', '來源', '備註'],
+    sorted.map((f) => [toDate(f.date), f.time, f.meal, f.item, f.amount, f.kcal, ...NUTRIENTS.map((n) => f[n.key]),
+      Object.keys(f.extra).length ? JSON.stringify(f.extra) : null, f.source, f.note]))
+  detail['!cols'] = [{ wch: 11 }, { wch: 6 }, { wch: 5 }, { wch: 18 }, { wch: 10 }, ...Array(NUTRIENTS.length + 1).fill({ wch: 8 }), { wch: 14 }, { wch: 5 }, { wch: 24 }]
+  XLSX.utils.book_append_sheet(wb, detail, '飲食明細')
+  const r = (v: number) => Math.round(v * 10) / 10
+  const pct = (v: number | undefined) => (v === undefined ? null : Math.round(v * 1000) / 10)
+  XLSX.utils.book_append_sheet(wb, sheet('每日營養（只列有紀錄的日子）',
+    ['日期', '品項數', '熱量(kcal)', ...nutHead, '不完整的營養素', '蛋白質占比%(計算)', '脂肪占比%(計算)', '碳水占比%(計算)', '體重(kg)', '蛋白質g/kg(計算)'],
+    foodDays(foods).map((d) => {
+      const p = macroPct(d)
+      const w = bw(d.date)
+      return [toDate(d.date), d.count, r(d.kcal), ...NUTRIENTS.map((n) => r(d.sum[n.key])),
+        NUTRIENTS.filter((n) => d.unknown[n.key] > 0).map((n) => n.label).join('、') || null,
+        pct(p?.p), pct(p?.f), pct(p?.c), w, w && !d.unknown.protein_g ? Math.round((d.sum.protein_g / w) * 100) / 100 : null]
+    })), '每日營養')
+}
+
+/** 只匯出飲食（飲食明細＋每日營養＋說明） */
+export function exportFoodXlsx(foods: FoodLog[], bw: (date: string) => number | null): void {
+  const wb = XLSX.utils.book_new()
+  appendFoodSheets(wb, foods, bw)
+  XLSX.utils.book_append_sheet(wb, sheet('AI 解析說明', ['項目', '說明'], AI_GUIDE.filter(([k]) => k === '通用' || k === '飲食明細' || k === '每日營養')), 'AI解析說明')
+  XLSX.writeFile(wb, `fit-log-飲食-${todayStr()}.xlsx`, { compression: true })
 }
 
 // ---------- 匯入 ----------

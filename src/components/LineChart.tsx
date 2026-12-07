@@ -6,6 +6,10 @@ export interface Series {
   points: { x: string; y: number }[] // x = yyyy-mm-dd
   /** 獨立的 y 軸範圍（不同單位的線各自縮放） */
   own?: boolean
+  /** 末端數值的小數位數（預設 1） */
+  digits?: number
+  /** 虛線、不畫點也不標數值（例如移動平均） */
+  dashed?: boolean
 }
 
 export default function LineChart({ series, height = 180 }: { series: Series[]; height?: number }) {
@@ -56,13 +60,15 @@ export default function LineChart({ series, height = 180 }: { series: Series[]; 
           const last = pts[pts.length - 1]
           return (
             <g key={s.name}>
-              <path d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" />
-              {pts.map((p, i) => (
+              <path d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeDasharray={s.dashed ? '5 4' : undefined} />
+              {!s.dashed && pts.map((p, i) => (
                 <circle key={i} cx={sx(p.x)} cy={sy(p.y)} r={2.5} fill={s.color} />
               ))}
-              <text x={sx(last.x) - 4} y={sy(last.y) - 6} textAnchor="end" className="val" fill={s.color}>
-                {last.y.toFixed(1)}
-              </text>
+              {!s.dashed && (
+                <text x={sx(last.x) - 4} y={sy(last.y) - 6} textAnchor="end" className="val" fill={s.color}>
+                  {last.y.toFixed(s.digits ?? 1)}
+                </text>
+              )}
             </g>
           )
         })}
