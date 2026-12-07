@@ -37,6 +37,7 @@ fit-log/
 ├─ supabase/schema.sql        # 資料表、索引、RLS（可重複執行）
 ├─ .github/workflows/deploy.yml
 ├─ docs/                      # 本規格書、使用說明
+├─ .claude/skills/fit-log-food/SKILL.md  # AI 記錄飲食的操作規範（skill）
 └─ src/
    ├─ main.tsx                # 掛載 React
    ├─ App.tsx                 # 登入狀態、資料載入、分頁、共用動作執行器（run）
@@ -194,6 +195,8 @@ type LogKey = { date: string; seq: number }   // 每日紀錄在時間軸上的�
 5. 無法合理估計的營養素填 null。
 6. 透過資料庫管理連線寫入時不經過 RLS，`user_id` 必須明確指定為使用者的 id（`auth.users` 中該 Email 的 id），不可依賴預設值 `auth.uid()`。
 7. 寫入後回報寫入的品項（id、熱量與三大營養素）與當天合計，方便使用者核對；使用者要求修正時，以 id 更新或刪除。
+
+完整的操作流程（含 SQL 範本、修正與刪除規則）整理成 Claude skill：`.claude/skills/fit-log-food/SKILL.md`。在 Claude Code 開啟本儲存庫時會自動載入；其他環境可把該檔加為 skill。
 
 ---
 

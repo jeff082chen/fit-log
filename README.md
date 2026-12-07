@@ -10,6 +10,7 @@
 
 - [使用說明](docs/USER_GUIDE.md)：給使用者，說明各功能怎麼操作
 - [系統規格書](docs/SPEC.md)：給開發人員，包含資料模型、計算規則、匯出入格式與部署方式
+- [飲食紀錄 skill](.claude/skills/fit-log-food/SKILL.md)：給 Claude 的飲食記錄流程（估算、寫入、修正）
 
 ## 功能
 
