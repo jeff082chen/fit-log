@@ -93,17 +93,18 @@ export async function loadSettings(): Promise<Settings> {
     category_items: { ...DEFAULT_SETTINGS.category_items, ...(data.exercises?._category_items ?? {}) },
     targets: data.exercises?._targets && typeof data.exercises._targets === 'object' ? data.exercises._targets : {},
     cycle_versions: Array.isArray(data.exercises?._cycle_versions) ? data.exercises._cycle_versions : [],
+    nutrition_targets: data.exercises?._nutrition_targets && typeof data.exercises._nutrition_targets === 'object' ? data.exercises._nutrition_targets : {},
   }
 }
 
 /** 設定轉成資料表的欄位：擴充設定存在 exercises 欄位以 _ 開頭的鍵（不需要改資料表結構） */
 export function settingsRow(s: Settings) {
-  const { unilateral, bodyweight, category_items, targets, cycle_versions, height_cm, birth_date, cycle_targets, exercises } = s
+  const { unilateral, bodyweight, category_items, targets, cycle_versions, nutrition_targets, height_cm, birth_date, cycle_targets, exercises } = s
   return {
     height_cm,
     birth_date,
     cycle_targets,
-    exercises: { ...exercises, _unilateral: unilateral, _bodyweight: bodyweight, _category_items: category_items, _targets: targets, _cycle_versions: cycle_versions },
+    exercises: { ...exercises, _unilateral: unilateral, _bodyweight: bodyweight, _category_items: category_items, _targets: targets, _cycle_versions: cycle_versions, _nutrition_targets: nutrition_targets },
   }
 }
 

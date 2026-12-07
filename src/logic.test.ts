@@ -337,3 +337,23 @@ describe('飲食', () => {
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28')
   })
 })
+
+describe('飲食目標進度', () => {
+  it('min／near／max 判斷與缺資料', async () => {
+    const { foodDays, goalProgress } = await import('./logic')
+    const base = { time: null, meal: null, amount: null, sat_fat_g: null, fiber_g: null, extra: {}, source: null, note: null }
+    const [d] = foodDays([
+      { ...base, id: 1, date: 'd', item: 'a', kcal: 1900, protein_g: 120, fat_g: 80, carbs_g: 150, sugar_g: 30, sodium_mg: 2500 },
+      { ...base, id: 2, date: 'd', item: 'b', kcal: 100, protein_g: 5, fat_g: null, carbs_g: 10, sugar_g: null, sodium_mg: null },
+    ])
+    const g = goalProgress(d, { kcal: 2200, protein_g: 120, fat_g: 60, carbs_g: 0, fiber_g: 25, sugar_g: 25, sodium_mg: 2300 })
+    const by = Object.fromEntries(g.map((x) => [x.key, x]))
+    expect(g.map((x) => x.key)).toEqual(['kcal', 'protein_g', 'fat_g', 'fiber_g', 'sugar_g', 'sodium_mg']) // carbs 0＝未設定
+    expect(by.kcal).toMatchObject({ value: 2000, status: 'ok', partial: false }) // 2000 ≥ 2200×0.9
+    expect(by.protein_g).toMatchObject({ value: 125, status: 'ok' })
+    expect(by.fat_g).toMatchObject({ value: 80, status: 'over', partial: true })
+    expect(by.fiber_g).toMatchObject({ value: null, status: 'under', partial: false })
+    expect(by.sugar_g).toMatchObject({ value: 30, status: 'over', partial: true })
+    expect(by.sodium_mg).toMatchObject({ value: 2500, status: 'over' })
+  })
+})

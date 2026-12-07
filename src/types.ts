@@ -95,6 +95,8 @@ export interface Settings {
   category_items: Record<Category, string>
   /** 各動作的目標（目前重量、目標組數、目標次數） */
   targets: Record<string, ExerciseTarget>
+  /** 每日飲食目標（只用於網頁顯示進度，不匯出、不受匯入影響）；沒有的鍵＝不設目標 */
+  nutrition_targets: Partial<Record<GoalKey, number>>
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -122,6 +124,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bodyweight: [],
   category_items: { ...CATEGORY_TO_ITEM },
   targets: {},
+  nutrition_targets: {},
 }
 
 // ---------- 飲食 ----------
@@ -163,3 +166,17 @@ export const NUTRIENTS = [
   { key: 'sodium_mg', label: '鈉', unit: 'mg' },
 ] as const
 export type NutrientKey = (typeof NUTRIENTS)[number]['key']
+
+export type GoalKey = 'kcal' | NutrientKey
+/** 目標的性質：min＝至少；near＝接近（±10%）；max＝上限 */
+export type GoalKind = 'min' | 'near' | 'max'
+export const NUTRITION_GOALS: { key: GoalKey; label: string; unit: string; kind: GoalKind }[] = [
+  { key: 'kcal', label: '熱量', unit: 'kcal', kind: 'near' },
+  { key: 'protein_g', label: '蛋白質', unit: 'g', kind: 'min' },
+  { key: 'fat_g', label: '脂肪', unit: 'g', kind: 'near' },
+  { key: 'carbs_g', label: '碳水', unit: 'g', kind: 'near' },
+  { key: 'fiber_g', label: '膳食纖維', unit: 'g', kind: 'min' },
+  { key: 'sugar_g', label: '糖', unit: 'g', kind: 'max' },
+  { key: 'sat_fat_g', label: '飽和脂肪', unit: 'g', kind: 'max' },
+  { key: 'sodium_mg', label: '鈉', unit: 'mg', kind: 'max' },
+]

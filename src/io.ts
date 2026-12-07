@@ -106,7 +106,8 @@ export function exportJson(data: { workouts: Workout[]; logs: DailyLog[]; body: 
   }
   const out = {
     format: 'fit-log', version: 1, exported_at: new Date().toISOString(),
-    settings: data.settings,
+    // 每日飲食目標只用於網頁顯示，不匯出
+    settings: (({ nutrition_targets: _nt, ...rest }) => rest)(data.settings),
     workouts: data.workouts.map(strip),
     daily_logs: data.logs.map(strip),
     body_metrics: data.body.map(strip),

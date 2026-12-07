@@ -78,6 +78,7 @@ from public.food_logs where user_id = (select id from auth.users limit 1) and da
 
 - 寫入的品項：id、名稱、份量、熱量、蛋白質／脂肪／碳水、來源。
 - 當天合計（熱量與三大營養素；`missing_macro` > 0 時說明合計為下限）。
+- 有設定每日目標時，附上當天進度（例如「蛋白質 85／120 g，還差 35」）。目標存在 `select exercises->'_nutrition_targets' from public.settings;`，鍵為 `kcal` 與營養素欄位名稱；達成規則見 `docs/SPEC.md` 6.11（熱量、脂肪、碳水 ±10% 內；蛋白質、膳食纖維至少；糖、飽和脂肪、鈉為上限）。這是設定，不要修改，除非使用者要求。
 - 主要假設與不確定處（例如「飯量依照片估計約 200 g；若吃完一整碗大碗，熱量約再加 150 kcal」）。
 
 不用重述整段估算過程，也不用附網頁連結。

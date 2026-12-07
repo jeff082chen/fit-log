@@ -241,3 +241,19 @@ select { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius
 .tag.src.est { background: var(--bg); color: var(--muted); }
 .tbl tr.click { cursor: pointer; }
 .tbl tr.sel td { background: var(--accent-soft); }
+.goal-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; }
+.goal-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; min-width: 0; }
+.goal-grid .row { flex-wrap: nowrap; align-items: center; }
+.goal-grid .num { flex: 1; min-width: 0; width: auto; }
+.goal-grid .row .muted { width: 30px; flex: none; }
+.goals { margin-top: 12px; display: grid; gap: 8px; }
+.goal .row { font-size: 13.5px; }
+.goal .bar { height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; margin-top: 3px; }
+.goal .bar i { display: block; height: 100%; background: var(--accent); }
+.goal.ok .bar i { background: var(--good); }
+.goal.over .bar i { background: var(--bad); }
+.goal.over.near .bar i { background: #e8892b; }
+.goal .st { font-size: 12.5px; }
+.goal.ok .st { color: var(--good); }
+.goal.over .st { color: var(--bad); }
+.goal.over.near .st { color: #c2701c; }

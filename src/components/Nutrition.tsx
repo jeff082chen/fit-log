@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import type { PageProps } from '../App'
 import { useToday } from '../hooks'
-import { addDays, avgDays, bodyWeightLookup, daysBetween, fmtDate, foodDays, groupMeals, macroPct, rollingKcal, type DayNutrition } from '../logic'
-import { NUTRIENTS, type FoodLog, type NutrientKey } from '../types'
+import { addDays, avgDays, bodyWeightLookup, daysBetween, fmtDate, foodDays, goalProgress, groupMeals, macroPct, rollingKcal, type DayNutrition, type GoalProgress } from '../logic'
+import { NUTRIENTS, type FoodLog, type NutrientKey, type Settings } from '../types'
 import LineChart from './LineChart'
 
 // xlsx 套件較大，只在匯出時才載入
@@ -80,7 +80,7 @@ export default function Nutrition({ data }: PageProps) {
             <button type="button" className="ghost small-btn" onClick={() => setPicked(null)}>回到今天</button>
           </div>
         )}
-        {day ? <DaySummary day={day} weight={bw(date)} /> : <p className="muted">這天沒有飲食紀錄</p>}
+        {day ? <DaySummary day={day} weight={bw(date)} goals={data.settings.nutrition_targets} /> : <p className="muted">這天沒有飲食紀錄</p>}
       </section>
 
       {meals.map((g) => (
@@ -176,8 +176,9 @@ function g(d: DayNutrition, k: NutrientKey): string {
   return `${d.unknown[k] ? '≥' : ''}${r0(d.sum[k])}`
 }
 
-function DaySummary({ day, weight }: { day: DayNutrition; weight: number | null }) {
+function DaySummary({ day, weight, goals }: { day: DayNutrition; weight: number | null; goals: Settings['nutrition_targets'] }) {
   const pct = macroPct(day)
+  const progress = goalProgress(day, goals)
   const anyUnknown = NUTRIENTS.some((n) => day.unknown[n.key] > 0)
   return (
     <>
@@ -207,7 +208,47 @@ function DaySummary({ day, weight }: { day: DayNutrition; weight: number | null 
         ))}
       </div>
       {anyUnknown && <p className="muted small">「≥」＝有品項缺這項資料，合計為下限</p>}
+      {progress.length ? (
+        <div className="goals">
+          {progress.map((p) => (
+            <Goal key={p.key} p={p} />
+          ))}
+        </div>
+      ) : (
+        <p className="muted small">可在「資料」頁的設定填入每日目標，這裡會顯示進度。</p>
+      )}
     </>
+  )
+}
+
+function Goal({ p }: { p: GoalProgress }) {
+  const fmt = (v: number) => (p.unit === 'g' ? r1(v) : r0(v))
+  const v = p.value ?? 0
+  const diff = Math.abs(p.target - v)
+  const st =
+    p.value === null ? '沒有資料'
+    : p.status === 'over' ? `超過 ${fmt(v - p.target)}`
+    : p.kind === 'max' ? `剩 ${fmt(diff)}`
+    : p.status === 'ok' ? '達成'
+    : `還差 ${fmt(diff)}`
+  return (
+    <div className={`goal ${p.status} ${p.kind}`}>
+      <div className="row between">
+        <span>
+          {p.label}
+          <span className="muted small">
+            {' '}{p.value === null ? '—' : `${p.partial ? '≥' : ''}${fmt(v)}`} / {fmt(p.target)} {p.unit}
+          </span>
+        </span>
+        <span className="st">
+          {st}
+          {p.partial && <span className="muted">・部分缺資料</span>}
+        </span>
+      </div>
+      <div className="bar">
+        <i style={{ width: `${Math.min(100, (v / p.target) * 100)}%` }} />
+      </div>
+    </div>
   )
 }
 

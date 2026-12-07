@@ -1,4 +1,4 @@
-import { NUTRIENTS, RESET, type FoodLog, type NutrientKey, type BodyMetric, type CycleTarget, type CycleVersion, type DailyLog, type ExerciseTarget, type LogKey, type SetEntry, type Settings, type Workout } from './types'
+import { NUTRIENTS, NUTRITION_GOALS, RESET, type FoodLog, type GoalKey, type GoalKind, type NutrientKey, type BodyMetric, type CycleTarget, type CycleVersion, type DailyLog, type ExerciseTarget, type LogKey, type SetEntry, type Settings, type Workout } from './types'
 
 // ---------- 日期 ----------
 export function todayStr(d = new Date()): string {
@@ -617,4 +617,36 @@ export function groupMeals(foods: FoodLog[]): { label: string; items: FoodLog[];
 export function addDays(s: string, n: number): string {
   const d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10) + n))
   return d.toISOString().slice(0, 10)
+}
+
+export interface GoalProgress {
+  key: GoalKey
+  label: string
+  unit: string
+  kind: GoalKind
+  target: number
+  /** 已知的合計；全部品項都缺資料時為 null */
+  value: number | null
+  /** 有部分品項缺資料（value 為下限） */
+  partial: boolean
+  /** under＝未達；ok＝達成（near：±10% 內；max：未超過）；over＝超過（near 超過 10%、max 超過上限） */
+  status: 'under' | 'ok' | 'over'
+}
+
+/** 單日各項目標的進度（只列有設定目標的項目，依 NUTRITION_GOALS 順序） */
+export function goalProgress(day: DayNutrition, goals: Partial<Record<GoalKey, number>>): GoalProgress[] {
+  const out: GoalProgress[] = []
+  for (const g of NUTRITION_GOALS) {
+    const target = goals[g.key]
+    if (!target || !(target > 0)) continue
+    const unknown = g.key === 'kcal' ? 0 : day.unknown[g.key]
+    const value = g.key === 'kcal' ? day.kcal : unknown >= day.count ? null : day.sum[g.key]
+    const v = value ?? 0
+    const status =
+      g.kind === 'min' ? (v >= target ? 'ok' : 'under')
+      : g.kind === 'max' ? (v > target ? 'over' : 'ok')
+      : v < target * 0.9 ? 'under' : v > target * 1.1 ? 'over' : 'ok'
+    out.push({ ...g, target, value, partial: unknown > 0 && value !== null, status })
+  }
+  return out
 }

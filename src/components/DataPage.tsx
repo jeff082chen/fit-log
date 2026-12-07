@@ -6,7 +6,7 @@ import type { ImportResult } from '../io'
 
 // xlsx 套件較大，只在匯入／匯出時才載入
 const io = () => import('../io')
-import { CATEGORIES, type Category, type ExerciseTarget, type FoodLog, type Settings } from '../types'
+import { CATEGORIES, NUTRITION_GOALS, type Category, type ExerciseTarget, type FoodLog, type Settings } from '../types'
 
 export default function DataPage({ data, run, email }: PageProps & { email: string }) {
   return (
@@ -108,7 +108,8 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
       // 舊版 Excel 只有目標、沒有版本：取代模式＝以檔案為準從頭適用；追加模式＝從下一輪起適用，不改寫既有輪次
       if (patch.cycle_targets && !patch.cycle_versions)
         patch.cycle_versions = replace ? [] : nextVersions(data.settings, data.logs, patch.cycle_targets, 'next')
-      settings = { ...data.settings, ...patch }
+      // 每日飲食目標不在匯出檔中，匯入一律保留現有值
+      settings = { ...data.settings, ...patch, nutrition_targets: data.settings.nutrition_targets }
     }
     let summary: ImportSummary | null = null
     // 整個匯入在資料庫的單一交易內完成：任何一步失敗，資料完全不變，可以放心重試
@@ -268,6 +269,9 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
           unilateral: s.unilateral.filter((x) => all.has(x)),
           bodyweight: s.bodyweight.filter((x) => all.has(x)),
           targets,
+          nutrition_targets: Object.fromEntries(
+            Object.entries(s.nutrition_targets).filter(([, v]) => typeof v === 'number' && v > 0).map(([k, v]) => [k, Math.round((v as number) * 10) / 10]),
+          ),
         }),
       '設定已儲存',
     )
@@ -362,6 +366,37 @@ function SettingsCard({ settings, data, run }: { settings: Settings; data: PageP
           出生日期
           <input type="date" value={s.birth_date} onChange={(e) => setS({ ...s, birth_date: e.target.value })} />
         </label>
+      </div>
+
+      <h3>每日飲食目標</h3>
+      <p className="muted small">只用於飲食頁顯示當天進度，不會匯出。空白＝不設目標。熱量、脂肪、碳水以 ±10% 內為達成；蛋白質、膳食纖維為「至少」；糖、飽和脂肪、鈉為「上限」。</p>
+      <div className="goal-grid">
+        {NUTRITION_GOALS.map((g) => (
+          <label key={g.key}>
+            <span>
+              {g.label}
+              <span className="muted small">{g.kind === 'min' ? ' 至少' : g.kind === 'max' ? ' 上限' : ''}</span>
+            </span>
+            <span className="row gap">
+              <input
+                className="num"
+                inputMode="numeric"
+                aria-label={`${g.label}目標`}
+                value={s.nutrition_targets[g.key] ?? ''}
+                onChange={(e) => {
+                  const v = e.target.value.trim()
+                  const n = Number(v)
+                  const nt = { ...s.nutrition_targets }
+                  if (v === '') delete nt[g.key]
+                  else if (Number.isFinite(n) && n >= 0) nt[g.key] = n
+                  else return
+                  setS({ ...s, nutrition_targets: nt })
+                }}
+              />
+              <span className="muted small">{g.unit}</span>
+            </span>
+          </label>
+        ))}
       </div>
 
       <h3>Cycle 項目與目標次數</h3>
