@@ -69,7 +69,7 @@ returning id, item, kcal, protein_g, fat_g, carbs_g;
 select count(*) as items, round(sum(kcal)) as kcal, round(sum(protein_g), 1) as protein_g,
        round(sum(fat_g), 1) as fat_g, round(sum(carbs_g), 1) as carbs_g,
        count(*) filter (where protein_g is null or fat_g is null or carbs_g is null) as missing_macro
-from public.food_logs where date = '2026-12-07';
+from public.food_logs where user_id = (select id from auth.users limit 1) and date = '2026-12-07';
 ```
 
 ## 回覆
