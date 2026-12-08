@@ -32,6 +32,23 @@ Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-lo
 
 營養素 **null＝不知道**，0 只用於確定不含（例如黑咖啡的脂肪）。所有數值都有 ≥ 0 限制。
 
+## 未紀錄餐次 `food_gaps`
+
+使用者說某餐有吃但沒記到（「今天午餐沒記」「昨天晚餐聚餐沒拍」）時，不要估一個數字硬寫進 `food_logs`，改為標記未紀錄：
+
+```sql
+insert into public.food_gaps (user_id, date, meal, note)
+values ((select id from auth.users limit 1), '2026-12-07', '午餐', '聚餐，吃很多')
+on conflict (user_id, date, coalesce(meal, '')) do nothing
+returning id, date, meal;
+```
+
+- `meal` 為 `早餐`／`午餐`／`點心`／`晚餐`／`宵夜`，不確定哪一餐時用 null。同一天同一餐只有一筆。
+- 有未紀錄餐次的日子是**不完整**的：網頁與匯出都會把它排除在平均與趨勢之外。分析或回答「這週吃得怎樣」時也要排除，並說明排除了幾天。
+- 使用者若能大致描述那一餐（例如「一個雞腿便當」），照一般流程寫入 `food_logs`，不要標記未紀錄。
+- 之後補記了那一餐時，刪除對應的 `food_gaps` 列，並在回覆中說明已移除標記。
+- 寫入品項前，若同一天同一餐已有未紀錄標記，確認使用者是否要補記（補記就移除標記）。
+
 ## 記錄流程
 
 1. **日期與時間**：以使用者說明為準；沒說時用目前的台灣時間（用取得目前時間的工具，不要猜）。使用者說「昨天」「剛剛」時換算成實際日期。
@@ -77,7 +94,7 @@ from public.food_logs where user_id = (select id from auth.users limit 1) and da
 用繁體中文，簡短列出：
 
 - 寫入的品項：id、名稱、份量、熱量、蛋白質／脂肪／碳水、來源。
-- 當天合計（熱量與三大營養素；`missing_macro` > 0 時說明合計為下限）。
+- 當天合計（熱量與三大營養素；`missing_macro` > 0 或這天有未紀錄餐次時，說明合計為下限）。
 - 有設定每日目標時，附上當天進度（例如「蛋白質 85／120 g，還差 35」）。目標存在 `select exercises->'_nutrition_targets' from public.settings;`，鍵為 `kcal` 與營養素欄位名稱；達成規則見 `docs/SPEC.md` 6.11（熱量、脂肪、碳水 ±10% 內；蛋白質、膳食纖維至少；糖、飽和脂肪、鈉為上限）。這是設定，不要修改，除非使用者要求。
 - 主要假設與不確定處（例如「飯量依照片估計約 200 g；若吃完一整碗大碗，熱量約再加 150 kcal」）。
 
@@ -91,4 +108,4 @@ from public.food_logs where user_id = (select id from auth.users limit 1) and da
 
 ## 查詢
 
-使用者問「這週吃得怎樣」「蛋白質夠不夠」等，直接查 `food_logs` 回答。平均只算有紀錄的日子；蛋白質 g/kg 用 `body_metrics` 中當天或之前最近一次的 `weight`。結論的確定程度要和資料品質相稱：估算來源多、或有紀錄的天數少時要說明。
+使用者問「這週吃得怎樣」「蛋白質夠不夠」等，直接查 `food_logs` 回答。平均只算完整紀錄的日子（有飲食紀錄、且 `food_gaps` 沒有該日）；蛋白質 g/kg 用 `body_metrics` 中當天或之前最近一次的 `weight`。結論的確定程度要和資料品質相稱：估算來源多、或有紀錄的天數少時要說明。

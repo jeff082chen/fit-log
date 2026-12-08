@@ -352,8 +352,31 @@ describe('飲食目標進度', () => {
     expect(by.kcal).toMatchObject({ value: 2000, status: 'ok', partial: false }) // 2000 ≥ 2200×0.9
     expect(by.protein_g).toMatchObject({ value: 125, status: 'ok' })
     expect(by.fat_g).toMatchObject({ value: 80, status: 'over', partial: true })
-    expect(by.fiber_g).toMatchObject({ value: null, status: 'under', partial: false })
+    expect(by.fiber_g).toMatchObject({ value: null, status: 'unknown', partial: false })
     expect(by.sugar_g).toMatchObject({ value: 30, status: 'over', partial: true })
     expect(by.sodium_mg).toMatchObject({ value: 2500, status: 'over' })
+  })
+})
+
+describe('未紀錄餐次', () => {
+  const base = { time: null, meal: null, amount: null, sat_fat_g: null, sugar_g: null, fiber_g: null, sodium_mg: null, extra: {}, source: null, note: null }
+  it('有未紀錄餐次的日子標為不完整；只有未紀錄餐次的日子也列出', async () => {
+    const { foodDays, isComplete, gapLabel } = await import('./logic')
+    const d = foodDays(
+      [{ ...base, id: 1, date: '2026-12-02', item: 'a', kcal: 800, protein_g: 40, fat_g: 20, carbs_g: 100 }],
+      [{ id: 1, date: '2026-12-02', meal: '晚餐', note: null }, { id: 2, date: '2026-12-02', meal: '早餐', note: null }, { id: 3, date: '2026-12-01', meal: null, note: '聚餐' }],
+    )
+    expect(d.map((x) => [x.date, x.count, isComplete(x)])).toEqual([['2026-12-01', 0, false], ['2026-12-02', 1, false]])
+    expect(d[1].gaps).toEqual(['早餐', '晚餐'])
+    expect(gapLabel(null)).toBe('某一餐')
+  })
+  it('不完整的日子：只有下限，目標只判斷確定的結果', async () => {
+    const { foodDays, goalProgress } = await import('./logic')
+    const [d] = foodDays([{ ...base, id: 1, date: 'd', item: 'a', kcal: 1500, protein_g: 130, fat_g: 20, carbs_g: 300 }], [{ id: 1, date: 'd', meal: '晚餐', note: null }])
+    const by = Object.fromEntries(goalProgress(d, { kcal: 2200, protein_g: 120, fat_g: 60, carbs_g: 250 }).map((x) => [x.key, x]))
+    expect(by.kcal).toMatchObject({ status: 'unknown', partial: true }) // 1500 < 2200，但晚餐沒記，無法判斷
+    expect(by.protein_g).toMatchObject({ status: 'ok', partial: true }) // 已知就已達成
+    expect(by.fat_g.status).toBe('unknown')
+    expect(by.carbs_g.status).toBe('over') // 已知就超過 110%
   })
 })

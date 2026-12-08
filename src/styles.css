@@ -257,3 +257,7 @@ select { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius
 .goal.ok .st { color: var(--good); }
 .goal.over .st { color: var(--bad); }
 .goal.over.near .st { color: #c2701c; }
+.goal.unknown .bar i { background: var(--muted); opacity: 0.5; }
+.goal.unknown .st { color: var(--muted); }
+.gap-note { margin-top: 10px; }
+.tag.gap { margin-left: 4px; background: var(--bad-soft); color: var(--bad); }

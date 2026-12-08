@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { DEFAULT_SETTINGS, NUTRIENTS, type BodyMetric, type DailyLog, type FoodLog, type Settings, type Workout } from './types'
+import { DEFAULT_SETTINGS, NUTRIENTS, type BodyMetric, type DailyLog, type FoodGap, type FoodLog, type Settings, type Workout } from './types'
 
 // 這兩個值是 Supabase 設計給前端使用的公開設定；資料由登入＋資料列權限（RLS）保護。
 export const SUPABASE_URL = 'https://pagfhiqhoxschnzwnbak.supabase.co'
@@ -10,7 +10,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
 })
 
 type Table = 'workouts' | 'daily_logs' | 'body_metrics'
-type ReadTable = Table | 'food_logs'
+type ReadTable = Table | 'food_logs' | 'food_gaps'
 
 async function userId(): Promise<string> {
   const { data } = await supabase.auth.getSession()
@@ -55,16 +55,28 @@ async function loadFoods(): Promise<FoodLog[]> {
   }
 }
 
-export async function loadAll(): Promise<{ workouts: Workout[]; logs: DailyLog[]; body: BodyMetric[]; foods: FoodLog[]; settings: Settings }> {
-  const [workouts, logs, body, foods, settings] = await Promise.all([
+/** 未紀錄餐次（資料表尚未建立時回傳空陣列） */
+async function loadGaps(): Promise<FoodGap[]> {
+  try {
+    return await fetchAll<FoodGap>('food_gaps')
+  } catch (e) {
+    if (/food_gaps/.test((e as Error).message)) return []
+    throw e
+  }
+}
+
+export async function loadAll(): Promise<{ workouts: Workout[]; logs: DailyLog[]; body: BodyMetric[]; foods: FoodLog[]; gaps: FoodGap[]; settings: Settings }> {
+  const [workouts, logs, body, foods, gaps, settings] = await Promise.all([
     fetchAll<Workout>('workouts'),
     fetchAll<DailyLog>('daily_logs'),
     fetchAll<BodyMetric>('body_metrics'),
     loadFoods(),
+    loadGaps(),
     loadSettings(),
   ])
   return {
     foods,
+    gaps,
     workouts: workouts.map((w) => ({ ...w, body_weight: numOrNull(w.body_weight) })),
     logs,
     body: body.map((b) => ({ ...b, weight: numOrNull(b.weight), body_fat_pct: numOrNull(b.body_fat_pct), smm: numOrNull(b.smm) })),
@@ -126,9 +138,9 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 }
 
 /** food_logs：資料庫更新前的舊匯入紀錄沒有這個鍵 */
-export type Counts = { workouts: number; daily_logs: number; body_metrics: number; food_logs?: number }
+export type Counts = { workouts: number; daily_logs: number; body_metrics: number; food_logs?: number; food_gaps?: number }
 export const total = (c: Partial<Counts> | undefined): number =>
-  c ? (c.workouts ?? 0) + (c.daily_logs ?? 0) + (c.body_metrics ?? 0) + (c.food_logs ?? 0) : 0
+  c ? (c.workouts ?? 0) + (c.daily_logs ?? 0) + (c.body_metrics ?? 0) + (c.food_logs ?? 0) + (c.food_gaps ?? 0) : 0
 export interface ImportSummary {
   batch: string
   inserted: Counts
@@ -139,7 +151,7 @@ export interface ImportSummary {
 /** 匯入（單一交易）：追加或取代；追加時可略過與現有資料完全相同的紀錄。
  *  data 沒有 food_logs 時，取代模式保留現有飲食紀錄 */
 export function importDataset(
-  data: { workouts: object[]; daily_logs: object[]; body_metrics: object[]; food_logs?: object[] },
+  data: { workouts: object[]; daily_logs: object[]; body_metrics: object[]; food_logs?: object[]; food_gaps?: object[] },
   mode: 'append' | 'replace',
   skipDuplicates: boolean,
   settings: Settings | null,

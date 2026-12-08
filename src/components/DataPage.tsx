@@ -32,7 +32,7 @@ function ExportCard({ data }: Pick<PageProps, 'data'>) {
     <section className="card">
       <h2>匯出</h2>
       <p className="muted small">
-        訓練 {data.workouts.length}・每日 {data.logs.length}・身體 {data.body.length}・飲食 {data.foods.length} 筆。Excel 適合給 AI 分析或自己看，JSON 適合完整備份。
+        訓練 {data.workouts.length}・每日 {data.logs.length}・身體 {data.body.length}・飲食 {data.foods.length}{data.gaps.length ? `・未紀錄餐次 ${data.gaps.length}` : ""} 筆。Excel 適合給 AI 分析或自己看，JSON 適合完整備份。
       </p>
       <div className="row gap">
         <button
@@ -101,7 +101,10 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
   const doImport = async () => {
     if (!res) return
     const hasFood = res.data.food_logs !== undefined
-    if (replace && !confirm(`雲端上現有的訓練、每日紀錄、身體組成${hasFood ? '和飲食' : ''}資料會被檔案內容取代${hasFood ? '' : '（檔案沒有飲食資料，現有飲食紀錄會保留）'}。確定嗎？`)) return
+    const hasGap = res.data.food_gaps !== undefined
+    const kept = [!hasFood && '飲食紀錄', !hasGap && '未紀錄餐次'].filter(Boolean).join('、')
+    const replaced = ['訓練', '每日紀錄', '身體組成', hasFood && '飲食', hasGap && '未紀錄餐次'].filter(Boolean).join('、')
+    if (replace && !confirm(`雲端上現有的${replaced}資料會被檔案內容取代${kept ? `（檔案沒有${kept}，現有的會保留）` : ''}。確定嗎？`)) return
     let settings: Settings | null = null
     if (withSettings && res.settingsFound) {
       const patch = { ...res.settingsPatch }
@@ -149,7 +152,8 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
         <div className="import-preview">
           <p>
             <b>{fileName}</b>：訓練 {res.data.workouts.length}・每日 {res.data.daily_logs.length}・身體 {res.data.body_metrics.length}
-            {res.data.food_logs ? `・飲食 ${res.data.food_logs.length}` : ''} 筆
+            {res.data.food_logs ? `・飲食 ${res.data.food_logs.length}` : ''}
+            {res.data.food_gaps ? `・未紀錄餐次 ${res.data.food_gaps.length}` : ''} 筆
             {res.skippedRef > 0 && <span className="muted">（略過 {res.skippedRef} 筆參考值）</span>}
           </p>
           <label className="check">
@@ -165,6 +169,7 @@ function ImportCard({ data, run }: Pick<PageProps, 'data' | 'run'>) {
             <input type="radio" checked={replace} onChange={() => setReplace(true)} /> 清空雲端資料後匯入（還原備份用）
           </label>
           {replace && !res.data.food_logs && <p className="muted small">這個檔案沒有飲食資料：現有飲食紀錄會保留。</p>}
+          {replace && res.data.food_logs && !res.data.food_gaps && <p className="muted small">這個檔案沒有未紀錄餐次的資料：現有的會保留。</p>}
           {res.settingsFound && (
             <label className="check">
               <input type="checkbox" checked={withSettings} onChange={(e) => setWithSettings(e.target.checked)} /> 一併匯入設定（身高、出生日期、Cycle 目標、動作清單）
@@ -223,8 +228,20 @@ function countDup(res: ImportResult, data: PageProps['data']): number {
     multi(data.workouts as { date: string; exercise: string; side: string; sets: unknown }[], res.data.workouts, (w) => `${w.date}|${w.exercise}|${w.side}|${canon(w.sets)}`) +
     multi(data.logs as { date: string; item: string }[], res.data.daily_logs, (l) => `${l.date}|${l.item}`) +
     multi(data.body as { date: string; weight: number | null; body_fat_pct: number | null; smm: number | null }[], res.data.body_metrics, (b) => `${b.date}|${b.weight}|${b.body_fat_pct}|${b.smm}`) +
-    multi(data.foods as Omit<FoodLog, 'id'>[], res.data.food_logs ?? [], foodKey)
+    multi(data.foods as Omit<FoodLog, 'id'>[], res.data.food_logs ?? [], foodKey) +
+    gapDup()
   )
+  /** 未紀錄餐次：同一天同一餐只有一筆，已存在或檔案內重複的都會略過 */
+  function gapDup(): number {
+    const seen = new Set(data.gaps.map((g) => `${g.date}|${g.meal ?? ''}`))
+    let n = 0
+    for (const g of res.data.food_gaps ?? []) {
+      const k = `${g.date}|${g.meal ?? ''}`
+      if (seen.has(k)) n++
+      else seen.add(k)
+    }
+    return n
+  }
 }
 
 function SettingsCard({ settings, data, run }: { settings: Settings; data: PageProps['data']; run: PageProps['run'] }) {

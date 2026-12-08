@@ -81,6 +81,19 @@ create table if not exists public.food_logs (
 );
 create index if not exists food_logs_user_date on public.food_logs (user_id, date);
 
+-- 未紀錄餐次：某天某餐有吃但沒有記錄。該日的飲食合計不完整，分析時不可當成攝取很少。
+-- meal 為 null＝不確定是哪一餐。同一天同一餐只有一筆。
+create table if not exists public.food_gaps (
+  id bigint generated always as identity primary key,
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  date date not null,
+  meal text check (meal in ('早餐','午餐','晚餐','點心','宵夜')),
+  note text,
+  import_batch uuid,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists food_gaps_user_date_meal on public.food_gaps (user_id, date, coalesce(meal, ''));
+
 -- 匯入批次：每次匯入一個批次，紀錄帶上批次 id，可用來復原某次匯入
 alter table public.workouts add column if not exists import_batch uuid;
 alter table public.daily_logs add column if not exists import_batch uuid;
@@ -109,11 +122,12 @@ alter table public.daily_logs enable row level security;
 alter table public.body_metrics enable row level security;
 alter table public.import_batches enable row level security;
 alter table public.food_logs enable row level security;
+alter table public.food_gaps enable row level security;
 
 do $$
 declare t text;
 begin
-  foreach t in array array['settings','workouts','daily_logs','body_metrics','import_batches','food_logs'] loop
+  foreach t in array array['settings','workouts','daily_logs','body_metrics','import_batches','food_logs','food_gaps'] loop
     execute format('drop policy if exists "own rows" on public.%I', t);
     -- (select auth.uid()) 讓每次查詢只計算一次（Supabase 效能建議）
     execute format('create policy "own rows" on public.%I for all to authenticated
@@ -128,7 +142,8 @@ end $$;
 -- ============================================================
 
 -- 匯入（追加或取代）。p_data: { workouts: [...], daily_logs: [...], body_metrics: [...], food_logs?: [...] }
--- 取代模式：workouts／daily_logs／body_metrics 一律先清空；food_logs 只在 p_data 含有 food_logs 鍵時才清空
+-- p_data 也可含 food_gaps: [...]（未紀錄餐次）。
+-- 取代模式：workouts／daily_logs／body_metrics 一律先清空；food_logs、food_gaps 只在 p_data 含有該鍵時才清空
 -- （檔案沒有飲食資料時保留現有飲食紀錄，避免用舊備份還原時誤刪）。
 -- 追加模式且 p_skip_duplicates 時，略過與現有資料完全相同的紀錄（以「多重集合」比對：
 -- 現有 N 筆相同內容時，檔案中的前 N 筆相同內容會被略過，其餘照常匯入）。
@@ -151,6 +166,8 @@ declare
   t_l int := coalesce(jsonb_array_length(p_data->'daily_logs'), 0);
   t_b int := coalesce(jsonb_array_length(p_data->'body_metrics'), 0);
   t_f int := coalesce(jsonb_array_length(p_data->'food_logs'), 0);
+  t_g int := coalesce(jsonb_array_length(p_data->'food_gaps'), 0);
+  n_g int := 0; d_g int := 0;
   n_w int := 0; n_l int := 0; n_b int := 0; n_f int := 0;
   d_w int := 0; d_l int := 0; d_b int := 0; d_f int := 0;
   result jsonb;
@@ -166,6 +183,9 @@ begin
     delete from body_metrics where user_id = uid; get diagnostics d_b = row_count;
     if p_data ? 'food_logs' then
       delete from food_logs where user_id = uid; get diagnostics d_f = row_count;
+    end if;
+    if p_data ? 'food_gaps' then
+      delete from food_gaps where user_id = uid; get diagnostics d_g = row_count;
     end if;
   end if;
 
@@ -252,6 +272,14 @@ begin
   order by n.ord;
   get diagnostics n_f = row_count;
 
+  -- 未紀錄餐次：同一天同一餐只有一筆，已存在（或檔案內重複）就略過
+  insert into food_gaps (user_id, date, meal, note, import_batch)
+  select uid, (e->>'date')::date, nullif(e->>'meal', ''), nullif(e->>'note', ''), batch
+  from jsonb_array_elements(coalesce(p_data->'food_gaps', '[]'::jsonb)) with ordinality as t(e, ord)
+  order by ord
+  on conflict (user_id, date, coalesce(meal, '')) do nothing;
+  get diagnostics n_g = row_count;
+
   if p_settings is not null then
     insert into settings (user_id, height_cm, birth_date, cycle_targets, exercises, updated_at)
     values (uid, (p_settings->>'height_cm')::numeric, (p_settings->>'birth_date')::date,
@@ -263,9 +291,9 @@ begin
 
   result := jsonb_build_object(
     'batch', batch,
-    'inserted', jsonb_build_object('workouts', n_w, 'daily_logs', n_l, 'body_metrics', n_b, 'food_logs', n_f),
-    'skipped', jsonb_build_object('workouts', t_w - n_w, 'daily_logs', t_l - n_l, 'body_metrics', t_b - n_b, 'food_logs', t_f - n_f),
-    'deleted', jsonb_build_object('workouts', d_w, 'daily_logs', d_l, 'body_metrics', d_b, 'food_logs', d_f)
+    'inserted', jsonb_build_object('workouts', n_w, 'daily_logs', n_l, 'body_metrics', n_b, 'food_logs', n_f, 'food_gaps', n_g),
+    'skipped', jsonb_build_object('workouts', t_w - n_w, 'daily_logs', t_l - n_l, 'body_metrics', t_b - n_b, 'food_logs', t_f - n_f, 'food_gaps', t_g - n_g),
+    'deleted', jsonb_build_object('workouts', d_w, 'daily_logs', d_l, 'body_metrics', d_b, 'food_logs', d_f, 'food_gaps', d_g)
   );
   update import_batches set counts = result where id = batch;
   return result;
@@ -282,7 +310,7 @@ as $$
 declare
   uid uuid := auth.uid();
   b import_batches;
-  n_w int; n_l int; n_b int; n_f int;
+  n_w int; n_l int; n_b int; n_f int; n_g int;
 begin
   if uid is null then raise exception '尚未登入'; end if;
   select * into b from import_batches where id = p_batch and user_id = uid;
@@ -293,8 +321,9 @@ begin
   delete from daily_logs where user_id = uid and import_batch = p_batch;   get diagnostics n_l = row_count;
   delete from body_metrics where user_id = uid and import_batch = p_batch; get diagnostics n_b = row_count;
   delete from food_logs where user_id = uid and import_batch = p_batch;    get diagnostics n_f = row_count;
+  delete from food_gaps where user_id = uid and import_batch = p_batch;    get diagnostics n_g = row_count;
   update import_batches set undone_at = now() where id = p_batch;
-  return jsonb_build_object('workouts', n_w, 'daily_logs', n_l, 'body_metrics', n_b, 'food_logs', n_f);
+  return jsonb_build_object('workouts', n_w, 'daily_logs', n_l, 'body_metrics', n_b, 'food_logs', n_f, 'food_gaps', n_g);
 end;
 $$;
 

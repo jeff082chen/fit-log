@@ -1,4 +1,4 @@
-import { NUTRIENTS, NUTRITION_GOALS, RESET, type FoodLog, type GoalKey, type GoalKind, type NutrientKey, type BodyMetric, type CycleTarget, type CycleVersion, type DailyLog, type ExerciseTarget, type LogKey, type SetEntry, type Settings, type Workout } from './types'
+import { NUTRIENTS, NUTRITION_GOALS, RESET, type FoodGap, type FoodLog, type GoalKey, type Meal, type GoalKind, type NutrientKey, type BodyMetric, type CycleTarget, type CycleVersion, type DailyLog, type ExerciseTarget, type LogKey, type SetEntry, type Settings, type Workout } from './types'
 
 // ---------- 日期 ----------
 export function todayStr(d = new Date()): string {
@@ -549,17 +549,32 @@ export interface DayNutrition {
   kcal: number
   sum: Record<NutrientKey, number>
   unknown: Record<NutrientKey, number>
+  /** 標記為未紀錄的餐次（null＝不確定哪一餐）；有任何一筆＝這天的合計不完整 */
+  gaps: (Meal | null)[]
 }
+
+/** 這天所有餐次都有記錄（沒有未紀錄餐次） */
+export const isComplete = (d: Pick<DayNutrition, 'gaps'>): boolean => d.gaps.length === 0
+
+const MEAL_ORDER: Record<string, number> = { 早餐: 0, 午餐: 1, 點心: 2, 晚餐: 3, 宵夜: 4 }
+/** 未紀錄餐次的顯示名稱 */
+export const gapLabel = (m: Meal | null): string => m ?? '某一餐'
 
 const emptyNut = (): Record<NutrientKey, number> =>
   Object.fromEntries(NUTRIENTS.map((n) => [n.key, 0])) as Record<NutrientKey, number>
 
-/** 依日期加總（只有有紀錄的日子，日期遞增） */
-export function foodDays(foods: FoodLog[]): DayNutrition[] {
+/** 依日期加總（有飲食紀錄或未紀錄餐次的日子，日期遞增） */
+export function foodDays(foods: FoodLog[], gaps: FoodGap[] = []): DayNutrition[] {
   const map = new Map<string, DayNutrition>()
+  const get = (date: string) => {
+    let d = map.get(date)
+    if (!d) map.set(date, (d = { date, count: 0, kcal: 0, sum: emptyNut(), unknown: emptyNut(), gaps: [] }))
+    return d
+  }
+  for (const g of gaps) get(g.date).gaps.push(g.meal)
+  for (const d of map.values()) d.gaps.sort((a, b) => (MEAL_ORDER[a ?? ''] ?? 9) - (MEAL_ORDER[b ?? ''] ?? 9))
   for (const f of foods) {
-    let d = map.get(f.date)
-    if (!d) map.set(f.date, (d = { date: f.date, count: 0, kcal: 0, sum: emptyNut(), unknown: emptyNut() }))
+    const d = get(f.date)
     d.count++
     d.kcal += f.kcal
     for (const { key } of NUTRIENTS) {
@@ -581,7 +596,7 @@ export function macroPct(d: Pick<DayNutrition, 'sum' | 'unknown'>): { p: number;
   return t > 0 ? { p: p / t, f: f / t, c: c / t } : null
 }
 
-/** 區間內「有紀錄的日子」的平均（沒紀錄的日子不當成 0） */
+/** 這些日子的平均（呼叫端只傳入完整紀錄的日子；沒紀錄的日子不當成 0） */
 export function avgDays(days: DayNutrition[]): { n: number; kcal: number; sum: Record<NutrientKey, number> } | null {
   if (!days.length) return null
   const sum = emptyNut()
@@ -589,7 +604,7 @@ export function avgDays(days: DayNutrition[]): { n: number; kcal: number; sum: R
   return { n: days.length, kcal: days.reduce((a, d) => a + d.kcal, 0) / days.length, sum }
 }
 
-/** 往前 window 天（含當天）內有紀錄日子的平均熱量 */
+/** 往前 window 天（含當天）內這些日子的平均熱量（呼叫端只傳入完整紀錄的日子） */
 export function rollingKcal(days: DayNutrition[], window = 7): { x: string; y: number }[] {
   return days.map((d) => {
     const inWin = days.filter((e) => e.date <= d.date && daysBetween(e.date, d.date) < window)
@@ -597,7 +612,6 @@ export function rollingKcal(days: DayNutrition[], window = 7): { x: string; y: n
   })
 }
 
-const MEAL_ORDER: Record<string, number> = { 早餐: 0, 午餐: 1, 點心: 2, 晚餐: 3, 宵夜: 4 }
 /** 同一天的品項依餐別分組（早餐→午餐→點心→晚餐→宵夜→其他），組內依時間（沒填時間的排後面）、再依寫入順序 */
 export function groupMeals(foods: FoodLog[]): { label: string; items: FoodLog[]; kcal: number }[] {
   const groups = new Map<string, { label: string; items: FoodLog[]; kcal: number }>()
@@ -627,10 +641,11 @@ export interface GoalProgress {
   target: number
   /** 已知的合計；全部品項都缺資料時為 null */
   value: number | null
-  /** 有部分品項缺資料（value 為下限） */
+  /** value 只是下限：有品項缺這項資料，或這天有餐次未紀錄 */
   partial: boolean
-  /** under＝未達；ok＝達成（near：±10% 內；max：未超過）；over＝超過（near 超過 10%、max 超過上限） */
-  status: 'under' | 'ok' | 'over'
+  /** under＝未達；ok＝達成（near：±10% 內；max：未超過）；over＝超過（near 超過 10%、max 超過上限）；
+   *  unknown＝資料不完整、無法判斷（只有下限時，只能確定「已達成至少」或「已超過」） */
+  status: 'under' | 'ok' | 'over' | 'unknown'
 }
 
 /** 單日各項目標的進度（只列有設定目標的項目，依 NUTRITION_GOALS 順序） */
@@ -640,13 +655,16 @@ export function goalProgress(day: DayNutrition, goals: Partial<Record<GoalKey, n
     const target = goals[g.key]
     if (!target || !(target > 0)) continue
     const unknown = g.key === 'kcal' ? 0 : day.unknown[g.key]
-    const value = g.key === 'kcal' ? day.kcal : unknown >= day.count ? null : day.sum[g.key]
+    const value = g.key === 'kcal' ? day.kcal : day.count > 0 && unknown >= day.count ? null : day.sum[g.key]
     const v = value ?? 0
-    const status =
+    const lower = value === null || unknown > 0 || !isComplete(day)
+    const exact: GoalProgress['status'] =
       g.kind === 'min' ? (v >= target ? 'ok' : 'under')
       : g.kind === 'max' ? (v > target ? 'over' : 'ok')
       : v < target * 0.9 ? 'under' : v > target * 1.1 ? 'over' : 'ok'
-    out.push({ ...g, target, value, partial: unknown > 0 && value !== null, status })
+    // 只知道下限時：實際值可能更高，只有「至少已達成」與「已超過」是確定的
+    const status = !lower ? exact : (g.kind === 'min' && exact === 'ok') || exact === 'over' ? exact : 'unknown'
+    out.push({ ...g, target, value, partial: lower && value !== null, status })
   }
   return out
 }

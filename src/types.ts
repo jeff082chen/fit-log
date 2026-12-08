@@ -156,6 +156,14 @@ export interface FoodLog {
   note: string | null
 }
 
+/** 未紀錄餐次：某天某餐有吃但沒有記錄（meal 為 null＝不確定哪一餐）。該日合計不完整 */
+export interface FoodGap {
+  id: number
+  date: string
+  meal: Meal | null
+  note: string | null
+}
+
 export const NUTRIENTS = [
   { key: 'protein_g', label: '蛋白質', unit: 'g' },
   { key: 'fat_g', label: '脂肪', unit: 'g' },

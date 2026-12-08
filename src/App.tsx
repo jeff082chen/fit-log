@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { loadAll, supabase } from './db'
-import { DEFAULT_SETTINGS, type BodyMetric, type DailyLog, type FoodLog, type Settings, type Workout } from './types'
+import { DEFAULT_SETTINGS, type BodyMetric, type DailyLog, type FoodGap, type FoodLog, type Settings, type Workout } from './types'
 import Login from './components/Login'
 import Dashboard from './components/Dashboard'
 import Training from './components/Training'
@@ -14,6 +14,8 @@ export interface AppData {
   logs: DailyLog[]
   body: BodyMetric[]
   foods: FoodLog[]
+  /** 未紀錄餐次 */
+  gaps: FoodGap[]
   settings: Settings
 }
 
@@ -32,7 +34,7 @@ const TABS = [
 ] as const
 type Tab = (typeof TABS)[number]['id']
 
-const EMPTY: AppData = { workouts: [], logs: [], body: [], foods: [], settings: DEFAULT_SETTINGS }
+const EMPTY: AppData = { workouts: [], logs: [], body: [], foods: [], gaps: [], settings: DEFAULT_SETTINGS }
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
