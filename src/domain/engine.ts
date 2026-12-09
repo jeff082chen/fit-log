@@ -79,12 +79,12 @@ export const samePlan = (a: Plan | null | undefined, b: Plan): boolean =>
   a.rep_lo === b.rep_lo &&
   a.rep_hi === b.rep_hi
 
-/** 一次適應期紀錄的結果：none＝沒有做 W′ 的組；ok＝都達到下限；fail＝有組低於下限 */
+/** 一次適應期紀錄的結果：none＝沒有做 W′ 的組（單邊只做一側也算）；ok＝都達到下限；fail＝有組低於下限 */
 function adaptResult(ex: Exercise, log: EntryLog, plan: Plan, opt: EngineOptions): 'none' | 'ok' | 'fail' {
   const n = newWeightSets(plan, opt)
   const per = sidesOf(ex.unilateral).map((side) => counted(log.sets, side, plan.next_weight, n))
   if (per.every((ss) => ss.length === 0)) return 'none'
-  if (per.some((ss) => ss.length === 0)) return 'fail' // 單邊只做了一側
+  if (per.some((ss) => ss.length === 0)) return 'none' // 單邊只做了一側：不算完成，也不累積退回
   const lo = plan.rep_lo ?? 0
   return per.every((ss) => ss.every((s) => (valueOf(s, ex.measure) ?? 0) >= lo)) ? 'ok' : 'fail'
 }

@@ -13,7 +13,7 @@ import PlanEditor from './PlanEditor'
 
 const EVENT_LABEL: Record<string, string> = { increase: '調高重量', adjust: '調整計畫', adapted: '適應完成', revert: '退回' }
 
-export default function ExerciseDetail({ id, onBack }: { id: string; onBack: () => void }) {
+export default function ExerciseDetail({ id, onBack, onOpenSession }: { id: string; onBack: () => void; onOpenSession: (id: string) => void }) {
   const db = useDB()
   const store = useStore()
   const ex = db.exercise.get(id)
@@ -81,9 +81,10 @@ export default function ExerciseDetail({ id, onBack }: { id: string; onBack: () 
 
       <div className="card">
         <h2>歷史</h2>
+        <p className="muted small">點一列可以打開那次訓練修改。</p>
         <ul className="list">
           {[...logs].reverse().slice(0, 30).map((l) => (
-            <li key={l.entry.id}>
+            <li key={l.entry.id} className="tap" onClick={() => onOpenSession(l.entry.session_id)}>
               <span className="muted small w80">{fmtDate(l.date)}</span>
               <span className="small">
                 {ex.measure === 'cardio'

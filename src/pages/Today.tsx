@@ -143,8 +143,8 @@ function CardioSheet({ ex, onClose, onSave }: { ex: Exercise; onClose: () => voi
   return (
     <Sheet title={`記錄 ${ex.name}`} onClose={onClose}>
       <Stepper label="分鐘" value={min} step={5} min={0} allowEmpty onChange={setMin} />
-      <Stepper label="平均心率" value={avg} step={1} min={0} allowEmpty onChange={setAvg} />
-      <Stepper label="最大心率" value={max} step={1} min={0} allowEmpty onChange={setMax} />
+      <Stepper label="平均心率" value={avg} step={1} min={20} max={250} allowEmpty onChange={setAvg} />
+      <Stepper label="最大心率" value={max} step={1} min={20} max={250} allowEmpty onChange={setMax} />
       <p className="small muted">三項都可以留空，之後在今天的紀錄裡補。</p>
       <button className="primary" onClick={() => onSave({ seconds: min === null ? null : min * 60, avg_hr: avg, max_hr: max })}>記錄</button>
     </Sheet>

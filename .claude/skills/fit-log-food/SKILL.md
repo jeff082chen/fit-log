@@ -12,7 +12,7 @@ Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-lo
 - Supabase 專案 id：`pagfhiqhoxschnzwnbak`。用 Supabase 連接器的 `execute_sql` 讀寫（工具未載入時先用 ToolSearch 載入；沒有連接器時，請使用者連接 Supabase，不要改用其他方式）。
 - 不要索取或使用 service_role／secret key。
 - 這個 skill 只讀寫 `food_logs` 與 `food_gaps` 的資料列（查詢時可以讀 `body_metrics` 與 `settings`）。要改資料表結構、函式或權限時，先修改儲存庫的 `supabase/schema.sql`，把要執行的 SQL 列給使用者確認後才執行。
-- 管理連線不經過 RLS，`user_id` 必須明確指定。查使用者 id：`select id from auth.users;`（目前只有一個帳號；若有多個，問使用者是哪一個 Email）。
+- 管理連線不經過 RLS，`user_id` 必須明確指定。每次對話先查一次 `select id, email from auth.users;`：只有一個帳號時用它的 id；有多個時問使用者是哪一個 Email。下方範例中的 `'<user_id>'` 一律換成查到的 uuid 字面值，不要用子查詢代替。
 
 ## 資料表 `food_logs`
 
@@ -39,7 +39,7 @@ Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-lo
 
 ```sql
 insert into public.food_gaps (user_id, date, meal, note)
-values ((select id from auth.users limit 1), '2026-12-07', '午餐', '聚餐，吃很多')
+values ('<user_id>', '2026-12-07', '午餐', '聚餐，吃很多')
 on conflict (user_id, date, coalesce(meal, '')) do nothing
 returning id, date, meal;
 ```
@@ -74,12 +74,11 @@ returning id, date, meal;
 insert into public.food_logs
   (user_id, date, time, meal, item, amount, kcal, protein_g, fat_g, sat_fat_g, carbs_g, sugar_g, fiber_g, sodium_mg, extra, source, note)
 values
-  ((select id from auth.users limit 1), '2026-12-07', '12:30', '午餐', '雞腿便當－白飯', '1 碗（約 200 g）', 366, 6.2, 0.6, 0.2, 82, 0, 1.2, 4, '{}', '估算', '一般便當飯量；白飯每 100 g 約 183 kcal'),
-  ((select id from auth.users limit 1), '2026-12-07', '12:30', '午餐', '滷雞腿', '1 支（去骨約 150 g）', 330, 30, 22, 6.5, 3, 2, 0, 650, '{"cholesterol_mg":150}', '估算', '帶皮滷製')
+  ('<user_id>', '2026-12-07', '12:30', '午餐', '雞腿便當－白飯', '1 碗（約 200 g）', 366, 6.2, 0.6, 0.2, 82, 0, 1.2, 4, '{}', '估算', '一般便當飯量；白飯每 100 g 約 183 kcal'),
+  ('<user_id>', '2026-12-07', '12:30', '午餐', '滷雞腿', '1 支（去骨約 150 g）', 330, 30, 22, 6.5, 3, 2, 0, 650, '{"cholesterol_mg":150}', '估算', '帶皮滷製')
 returning id, item, kcal, protein_g, fat_g, carbs_g;
 ```
 
-（帳號不只一個時，把 `(select id from auth.users limit 1)` 換成查到的 id。）
 
 寫入後查當天合計：
 
@@ -87,7 +86,7 @@ returning id, item, kcal, protein_g, fat_g, carbs_g;
 select count(*) as items, round(sum(kcal)) as kcal, round(sum(protein_g), 1) as protein_g,
        round(sum(fat_g), 1) as fat_g, round(sum(carbs_g), 1) as carbs_g,
        count(*) filter (where protein_g is null or fat_g is null or carbs_g is null) as missing_macro
-from public.food_logs where user_id = (select id from auth.users limit 1) and date = '2026-12-07';
+from public.food_logs where user_id = '<user_id>' and date = '2026-12-07';
 ```
 
 ## 回覆

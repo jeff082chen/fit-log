@@ -102,10 +102,10 @@ function ExerciseCard({ entry, ex, first, last, onOpen }: { entry: Entry; ex: Ex
   const [editPlan, setEditPlan] = useState(false)
   const [menu, setMenu] = useState(false)
 
-  // 上一次這個動作最後一組有沒有力竭：預設沿用
+  // 最後一組的「力竭」預設沿用上次；沒有做過時預設力竭（通常做到力竭，有餘裕才取消）
   const lastFailure = useMemo(() => {
     const prev = history.at(-1)?.sets.filter((s) => s.kind === 'working')
-    return prev?.length ? prev.at(-1)!.failure !== false : true
+    return prev?.length ? prev.at(-1)!.failure === true : true
   }, [history])
 
   const prior = evaluate(ex, db.logsByExercise.get(ex.id)?.filter((l) => l.entry.id !== entry.id) ?? [], opt)
@@ -233,8 +233,8 @@ function CardioCard({ entry, ex, logged }: { entry: Entry; ex: Exercise; logged:
       </div>
       <div className="grid3">
         <Stepper compact label="分鐘" value={min} step={5} min={0} allowEmpty onChange={setMin} />
-        <Stepper compact label="平均心率" value={avg} step={1} min={0} allowEmpty onChange={setAvg} />
-        <Stepper compact label="最大心率" value={max} step={1} min={0} allowEmpty onChange={setMax} />
+        <Stepper compact label="平均心率" value={avg} step={1} min={20} max={250} allowEmpty onChange={setAvg} />
+        <Stepper compact label="最大心率" value={max} step={1} min={20} max={250} allowEmpty onChange={setMax} />
       </div>
       <button className={logged ? 'ghost' : 'primary'} onClick={save}>{logged ? '更新' : '記錄'}</button>
     </div>

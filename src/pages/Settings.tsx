@@ -258,7 +258,7 @@ function Targets({ db }: { db: DB }) {
   return (
     <section className="card">
       <h2>每日飲食目標</h2>
-      <p className="muted small">空白＝不設目標。熱量、脂肪、碳水以接近目標為準；蛋白質、纖維為下限；糖、鈉為上限。</p>
+      <p className="muted small">空白＝不設目標。熱量、脂肪、碳水以接近目標為準；蛋白質、纖維為下限；糖、飽和脂肪、鈉為上限。</p>
       {NUTRITION_GOALS.map((g) => (
         <Stepper key={g.key} label={g.label} value={t[g.key] ?? null} step={g.unit === 'kcal' ? 50 : g.unit === 'mg' ? 100 : 5} min={0} allowEmpty suffix={g.unit} onChange={(v) => set(g.key, v)} />
       ))}

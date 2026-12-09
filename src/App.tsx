@@ -105,7 +105,7 @@ function Shell({ email }: { email: string }) {
   let body
   if (top?.kind === 'workout' && db.session.has(top.id))
     body = <Workout sessionId={top.id} onClose={pop} onOpenExercise={(id) => push({ kind: 'exercise', id })} />
-  else if (top?.kind === 'exercise' && db.exercise.has(top.id)) body = <ExerciseDetail id={top.id} onBack={pop} />
+  else if (top?.kind === 'exercise' && db.exercise.has(top.id)) body = <ExerciseDetail id={top.id} onBack={pop} onOpenSession={(id) => push({ kind: 'workout', id })} />
   else if (top) body = <Missing onBack={pop} />
   else
     body =

@@ -1,6 +1,6 @@
 # Fit Log 資料說明（給 LLM 與分析工具）
 
-這份說明會附在 App 匯出的 JSON 檔裡（`_guide` 欄位），也是 `weekly-report` skill 讀資料的依據。資料庫的正式定義在 `supabase/schema.sql`，名詞定義在 `docs/SPEC.md`；三者不一致時以 schema.sql 為準，並應修正文件。
+這份說明會附在 App 匯出的 JSON 檔裡（`_guide` 欄位），也是 `fit-log-weekly-report` skill 讀資料的依據。資料庫的正式定義在 `supabase/schema.sql`，名詞定義在 `docs/SPEC.md`；三者不一致時以 schema.sql 為準，並應修正文件。
 
 ## 檔案結構
 
@@ -25,13 +25,13 @@
 - `unilateral`：單邊動作，每組分左右兩列記錄。
 - `bw_factor`：動作中含多少體重，0＝不含（器械、啞鈴）、0.65＝部分體重（伏地挺身類）、1＝全身體重（引體、雙槓）。
 - 計畫：`weight`（目前重量 W，kg）、`next_weight`（適應期的新重量 W′，null＝累積期）、`sets`（組數 S）、`rep_lo`–`rep_hi`（每組次數或秒數範圍）。
-- 含體重的動作：`kg` 是額外負重，0＝徒手，負數＝輔助（例如輔助引體 −20 kg）。
+- `kg` 是實際操作的數字：外部重量記總重（兩顆啞鈴記加總、槓鈴含槓）；含體重的動作記額外負重，0＝徒手，負數＝輔助（例如輔助引體 −20 kg）。
 
 **routines**（課表）：`name`、`sort`、`cycle_target`（每輪 Cycle 的目標次數，0＝不列入）、`active`、`note`。
 
 **routine_items**：課表裡的動作。`routine_id`、`exercise_id`、`position`、`required`（必做）。某天「完成某課表」＝當天該課表每個必做動作都至少有一組正式組；課表沒有必做動作時，做了任一個就算。
 
-**cycle_credits**：直接計入 Cycle 的課表完成紀錄。`source = 'v1'` 是改版時依舊規則（做了該類別任一動作就算）固定下來的結果，`'manual'` 是手動計入。`routines_from` 之前的日子只看這張表。
+**cycle_credits**：直接計入 Cycle 的課表完成紀錄。`source = 'v1'` 是改版時依舊規則（做了該類別任一動作就算）固定下來的結果，`'manual'` 是手動計入（目前 App 沒有介面，只能用 SQL 新增）。`routines_from` 之前的日子只看這張表。
 
 **cycles**：一列一輪。`start_date`、`targets`（`{routine_id: 次數}`，開始時的目標快照）。一輪在所有目標都達成的那天結束，下一輪從之後第一個有紀錄的日子開始。
 
@@ -39,7 +39,7 @@
 
 **entries**（某次訓練中的一個動作）：`session_id`、`exercise_id`、`position`、`plan`（開始時的計畫快照，格式同 exercises 的計畫欄位）、`note`。
 
-**sets**（一組）：`entry_id`、`idx`（組序，從 1 開始）、`side`（`both`／`left`／`right`）、`kind`（`working` 正式組／`warmup` 熱身組）、`kg`、`reps`、`seconds`（計秒動作的秒數；有氧的總時間）、`avg_hr`、`max_hr`（有氧心率）、`failure`（最後一組是否力竭：true／false／null 未記錄）、`done_at`。
+**sets**（一組）：`entry_id`、`idx`（組序，從 1 開始）、`side`（`both`／`left`／`right`）、`kind`（`working` 正式組／`warmup` 熱身組）、`kg`、`reps`、`seconds`（計秒動作的秒數；有氧的總時間）、`avg_hr`、`max_hr`（有氧心率）、`failure`（是否力竭：true／false／null 未記錄；判斷只看計畫中最後一組）、`done_at`。
 
 **progression_events**（計畫變更紀錄）：`exercise_id`、`date`、`kind`、`before`、`after`（變更前後的計畫）、`entry_id`、`note`。`kind`：
 - `increase`：使用者把目標重量調高（進入適應期）。
@@ -47,11 +47,11 @@
 - `adapted`：適應期完成，所有組改用新重量（App 自動套用）。
 - `revert`：連續兩次新重量做不到下限，使用者確認退回原重量。
 
-**body_metrics**：`date`、`weight`（kg）、`body_fat_pct`（%）、`smm`（骨骼肌重 kg）。
+**body_metrics**：`date`、`weight`（kg）、`body_fat_pct`（%）、`smm`（骨骼肌量 kg）。
 
-**food_logs**：一列＝一餐中的一項食物。`date`、`time`、`meal`（早餐／午餐／晚餐／點心／宵夜）、`item`、`amount`、`kcal`、`protein_g`、`fat_g`、`sat_fat_g`、`carbs_g`、`sugar_g`、`fiber_g`、`sodium_mg`（毫克）、`extra`（其他營養素）、`source`（標示／官方／估算）、`note`。
+**food_logs**：一列＝一餐中的一項食物。`date`、`time`、`meal`（早餐／午餐／晚餐／點心／宵夜）、`item`、`amount`、`kcal`、`protein_g`、`fat_g`、`sat_fat_g`、`carbs_g`、`sugar_g`、`fiber_g`、`sodium_mg`（毫克）、`extra`（其他營養素）、`source`（標示／官方／估算）、`note`、`client_id`（App 新增的列才有，用於離線重送去重）。
 
-**food_gaps**：某天某餐沒有記錄（`meal` 為 null＝整天）。有 gap 的日子合計偏低，計算平均時應排除。
+**food_gaps**：某天某餐沒有記錄（`meal` 為 null＝不確定是哪一餐）。有 gap 的日子合計偏低，計算平均時應排除。
 
 ## 直接查資料庫時
 
@@ -74,4 +74,6 @@ Supabase 另有 `set_log` view：一列一組，已經合併日期、類別、�
 - 計畫在 2026-12 改版前的紀錄（`plan` 快照來自 v1 遷移）可能落後實際使用的重量；判斷進步請看 `sets` 的實際數值，不要只看計畫。
 - `failure = true` 是使用者主觀判斷「做到力竭」，不代表動作失敗。
 - 熱身組不計入任何統計。
+- 改版前有些日子只記了「做了哪個類別」或有氧而沒有細節，遷移後是一筆 `plan` 為 null、只有一組且各值為 null 的正式組。它們計入組數與 Cycle，但沒有重量與次數可分析。
+- 有氧每筆紀錄算一組正式組。
 - 飲食 `source = '估算'` 的數值誤差可能達 ±20–30%。

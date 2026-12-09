@@ -119,6 +119,11 @@ describe('適應期', () => {
     const u = ex({ unilateral: true, weight: 12, next_weight: 14, rep_lo: 7, rep_hi: 10 })
     expect(evaluate(u, [log(u, 'd1', [[12, 10, false, 'left'], [12, 10, false, 'right'], [14, 8, false, 'left'], [14, 8, false, 'left']])], opt).kind).toBe('maintain')
   })
+  it('單邊只做一側兩次 → 不累積退回', () => {
+    const u = ex({ unilateral: true, weight: 12, next_weight: 14, rep_lo: 7, rep_hi: 10 })
+    const one = (d: string) => log(u, d, [[12, 10, false, 'left'], [12, 10, false, 'right'], [14, 8, false, 'left'], [14, 8, false, 'left']])
+    expect(evaluate(u, [one('d1'), one('d2')], opt).kind).toBe('maintain')
+  })
   it('組數 1 的動作沒有銜接組', () => {
     const one = ex({ sets: 1, next_weight: 26 })
     expect(plannedKg(planOf(one), 1, opt)).toBe(26)
