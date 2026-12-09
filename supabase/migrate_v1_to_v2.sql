@@ -123,8 +123,10 @@ select gen_random_uuid() as id, d.user_id, d.date,
         order by b.date desc, b.id desc limit 1) as body_weight
 from m_day d;
 
-insert into public.sessions (id, user_id, date, body_weight)
-select id, user_id, date, body_weight from m_session;
+-- v1 沒有開始、結束時間；結束時間設為當天 23:59（台灣時間），讓這些訓練不會被當成「進行中」
+insert into public.sessions (id, user_id, date, body_weight, ended_at)
+select id, user_id, date, body_weight, (date::timestamp + interval '23 hours 59 minutes') at time zone 'Asia/Taipei'
+from m_session;
 
 -- 動作紀錄：同一天同一個動作（單邊的左右兩列）合併為一筆；計畫快照取遷移時的設定，並標記來源
 create temp table m_entry on commit drop as
@@ -257,7 +259,12 @@ begin
   where r.cycle_target > 0 and not exists (select 1 from public.routine_items i where i.routine_id = r.id);
   if bad is not null then raise exception '遷移檢查失敗：課表沒有動作（%）', bad; end if;
 
-  -- 4. 身體組成筆數不變
+  -- 4. 遷移來的訓練都已結束（沒有「進行中」的訓練）
+  if exists (select 1 from public.sessions where ended_at is null) then
+    raise exception '遷移檢查失敗：有未結束的訓練';
+  end if;
+
+  -- 5. 身體組成筆數不變
   if (select count(*) from public.body_metrics) <> (select count(*) from public.v1_body_metrics) then
     raise exception '遷移檢查失敗：身體組成筆數不一致';
   end if;

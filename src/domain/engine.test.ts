@@ -93,8 +93,12 @@ describe('適應期', () => {
       kind: 'adapted', plan: { ...planOf(e), weight: 26, next_weight: null },
     })
   })
-  it('只做了一組 W′ 也照常判斷', () => {
-    expect(evaluate(e, [log(e, 'd1', [[24, 12], [26, 9]])], opt).kind).toBe('adapted')
+  it('W′ 的組數不足 → 維持，不算完成也不算失敗', () => {
+    expect(evaluate(e, [log(e, 'd1', [[24, 12], [26, 9]])], opt).kind).toBe('maintain')
+    const f1 = log(e, 'd1', [[24, 12], [26, 8], [26, 8]])
+    const p2 = log(e, 'd2', [[24, 12], [26, 10]])
+    const f3 = log(e, 'd3', [[24, 12], [26, 8], [26, 8]])
+    expect(evaluate(e, [f1, p2, f3], opt).kind).toBe('maintain')
   })
   it('連續兩次 W′ 低於下限 → 建議退回；中間全做 W 的那次不打斷也不累積', () => {
     const h1 = log(e, 'd1', [[24, 12], [26, 8], [26, 7]])

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { supabase } from '../db'
+import { supabase } from '../data/supabase'
 
 export default function Login() {
   const [mode, setMode] = useState<'in' | 'up'>('in')
@@ -24,7 +24,7 @@ export default function Login() {
   return (
     <div className="login">
       <h1>Fit Log</h1>
-      <p className="muted">重訓與身體組成紀錄</p>
+      <p className="muted">重訓、身體組成與飲食紀錄</p>
       <form onSubmit={submit} className="card">
         <label>
           Email
