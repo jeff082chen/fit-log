@@ -189,10 +189,10 @@ describe('次數估計', () => {
   it('沒有紀錄時用 Epley 在有效負重上換算', () => {
     const e = ex()
     // 24 × 42 / 26 − 30 = 8.77 → 8
-    expect(estimateValue(e, [log(e, 'd1', [[24, 12], [24, 12], [24, 13]])], 24, 26, null)).toEqual({ value: 8, source: 'formula' })
+    expect(estimateValue(e, [log(e, 'd1', [[24, 12], [24, 12], [24, 13, true]])], 24, 26, null)).toEqual({ value: 8, source: 'formula', atLeast: false })
     const push = ex({ bw_factor: 0.65, weight: 0, rep_lo: 17, rep_hi: 20 })
     // L = 45.5 → 47.5：45.5 × 50 / 47.5 − 30 = 17.9 → 17
-    expect(estimateValue(push, [log(push, 'd1', [[0, 20], [0, 20], [0, 20]])], 0, 2, 70)).toEqual({ value: 17, source: 'formula' })
+    expect(estimateValue(push, [log(push, 'd1', [[0, 20], [0, 20], [0, 20]])], 0, 2, 70)).toEqual({ value: 17, source: 'formula', atLeast: true })
   })
   it('大量輔助（L 變化太大）、計秒沒有紀錄時不估計', () => {
     const pull = ex({ bw_factor: 1, weight: -60, rep_lo: 5, rep_hi: 8 })
