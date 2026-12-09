@@ -4,8 +4,10 @@
 //   累積期（next_weight = null）：所有正式組用 W。
 //   適應期（next_weight = W′）：第 1 組用 W（銜接組，可在設定關閉），其餘用 W′。
 // 判斷只看計畫重量下的「前 S 組」正式組（適應期為前 S − 1 組 W′），之後多做的組不影響判斷。
-//   1. 累積期達標：S 組都在 W、都達到上限，且最後一組沒有力竭 → 加重（W′ = W + Δ），進入適應期。
-//      progression = range 時改為整個範圍上移 Δ。
+//   1. 累積期達標：S 組都在 W、都達到上限，且最後一組沒有力竭 →
+//      a. 有設定範圍上移、且上移後不超過封頂 → 整個範圍上移 rep_step（重量不變）；
+//      b. 否則有設定加重幅度 → 加重（W′ = W + step），進入適應期，範圍回到 rep_hi_base；
+//      兩種都可行時以 a 為建議、b 為替代選項，結束訓練時可以當次改選。
 //   2. 適應期：W′ 的組都達到下限 → 適應完成，所有組改用 W′。
 //   3. 適應期：連續兩次有 W′ 的組低於下限 → 建議退回（需要確認）。沒有做 W′ 組的那次不算。
 //   4. 其他 → 維持。
@@ -17,12 +19,44 @@ export interface EngineOptions {
   bridge_set: boolean
 }
 
+export type Step = { kind: 'increase' | 'range_up'; plan: Plan }
+
 export type Verdict =
-  | { kind: 'increase'; plan: Plan }
-  | { kind: 'range_up'; plan: Plan }
+  | (Step & { alt: Step | null })
   | { kind: 'adapted'; plan: Plan }
   | { kind: 'revert'; plan: Plan }
   | { kind: 'maintain' }
+
+type Rules = Pick<Exercise, 'step' | 'rep_step' | 'rep_cap' | 'rep_hi_base'>
+
+/** 這個動作是否會產生加重或範圍上移的建議 */
+export const progresses = (ex: Pick<Exercise, 'measure'> & Rules): boolean =>
+  ex.measure !== 'cardio' && (ex.step !== null || ex.rep_step !== null)
+
+/** 累積期達標後可走的兩條路：範圍上移（未到封頂時）與加重（範圍回到起始值） */
+export function nextSteps(ex: Rules, plan: Plan): { rangeUp: Step | null; increase: Step | null } {
+  const lo = plan.rep_lo
+  const hi = plan.rep_hi
+  let rangeUp: Step | null = null
+  if (ex.rep_step !== null && hi !== null && (ex.rep_cap === null || hi + ex.rep_step <= ex.rep_cap)) {
+    rangeUp = { kind: 'range_up', plan: { ...plan, rep_lo: lo === null ? null : lo + ex.rep_step, rep_hi: hi + ex.rep_step } }
+  }
+  let increase: Step | null = null
+  if (ex.step !== null) {
+    const base = ex.rep_hi_base ?? hi
+    const width = lo !== null && hi !== null ? hi - lo : null
+    increase = {
+      kind: 'increase',
+      plan: {
+        ...plan,
+        next_weight: round((plan.weight ?? 0) + ex.step),
+        rep_hi: base,
+        rep_lo: base !== null && width !== null ? Math.max(1, base - width) : lo,
+      },
+    }
+  }
+  return { rangeUp, increase }
+}
 
 /** 組的量測值：計秒動作看秒數，其餘看次數 */
 export const valueOf = (s: Pick<WorkSet, 'reps' | 'seconds'>, measure: Exercise['measure']): number | null =>
@@ -45,7 +79,6 @@ function counted(sets: WorkSet[], side: Side, kg: number | null, limit: number):
 
 export const samePlan = (a: Plan | null | undefined, b: Plan): boolean =>
   !!a &&
-  a.progression === b.progression &&
   a.weight === b.weight &&
   a.next_weight === b.next_weight &&
   a.sets === b.sets &&
@@ -70,7 +103,7 @@ function adaptResult(ex: Exercise, log: EntryLog, plan: Plan, opt: EngineOptions
 export function evaluate(ex: Exercise, history: EntryLog[], opt: EngineOptions): Verdict {
   const last = history.at(-1)
   const plan = planOf(ex)
-  if (!last || ex.progression === 'none' || ex.rep_hi === null || !samePlan(last.entry.plan, plan)) return { kind: 'maintain' }
+  if (!last || !progresses(ex) || ex.rep_hi === null || !samePlan(last.entry.plan, plan)) return { kind: 'maintain' }
 
   if (plan.next_weight === null) {
     const hi = plan.rep_hi!
@@ -81,10 +114,10 @@ export function evaluate(ex: Exercise, history: EntryLog[], opt: EngineOptions):
       return !(opt.failure_blocks_increase && ss.at(-1)!.failure === true)
     })
     if (!ok) return { kind: 'maintain' }
-    if (ex.progression === 'range') {
-      return { kind: 'range_up', plan: { ...plan, rep_lo: plan.rep_lo === null ? null : plan.rep_lo + ex.step, rep_hi: hi + ex.step } }
-    }
-    return { kind: 'increase', plan: { ...plan, next_weight: round((plan.weight ?? 0) + ex.step) } }
+    const { rangeUp, increase } = nextSteps(ex, plan)
+    if (rangeUp) return { ...rangeUp, alt: increase }
+    if (increase) return { ...increase, alt: null }
+    return { kind: 'maintain' }
   }
 
   const r = adaptResult(ex, last, plan, opt)
@@ -150,7 +183,7 @@ export function prefill(ex: Exercise, history: EntryLog[], opt: Pick<EngineOptio
  */
 export function achievement(ex: Pick<Exercise, 'unilateral' | 'measure'>, log: EntryLog, opt: Pick<EngineOptions, 'bridge_set'>): { got: number; max: number } | null {
   const plan = log.entry.plan
-  if (!plan || plan.rep_hi === null || plan.progression === 'none') return null
+  if (!plan || plan.rep_hi === null) return null
   const kg = plan.next_weight ?? plan.weight
   const n = plan.next_weight === null ? plan.sets : newWeightSets(plan, opt)
   const hi = plan.rep_hi

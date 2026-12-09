@@ -79,7 +79,7 @@ select gen_random_uuid() as id, a.user_id, a.name, a.category, a.sort, a.active,
        a.name = any(array(select jsonb_array_elements_text(coalesce(s.exercises->'_unilateral', '[]')))) as unilateral,
        case when a.category = '引體' or a.name = any(array(select jsonb_array_elements_text(coalesce(s.exercises->'_bodyweight', '[]')))) then 1.0
             when a.name like '%伏地挺身%' then 0.65 else 0 end as bw_factor,
-       case when a.category = '核心' or a.name like '%伏地挺身%' then 'range' else 'weight' end as progression,
+       (a.category = '核心' or a.name like '%伏地挺身%') as reps_first,  -- 徒手動作：先增加次數，到封頂再加重
        t as target,
        lr.sets as last_sets
 from allx a
@@ -88,16 +88,19 @@ join m_cat mc on mc.user_id = a.user_id and mc.name = a.category
 left join lateral (select s.exercises->'_targets'->a.name as t) tt on true
 left join last_row lr on lr.user_id = a.user_id and lr.exercise = a.name;
 
-insert into public.exercises (id, user_id, category_id, name, measure, unilateral, bw_factor, progression,
-                              weight, sets, rep_lo, rep_hi, step, active, sort)
-select id, user_id, category_id, name, 'reps', unilateral, bw_factor, progression,
+insert into public.exercises (id, user_id, category_id, name, measure, unilateral, bw_factor,
+                              weight, sets, rep_lo, rep_hi, step, rep_step, rep_cap, rep_hi_base, active, sort)
+select id, user_id, category_id, name, 'reps', unilateral, bw_factor,
        w, s, greatest(1, hi - 3), hi,
-       case when progression = 'range' then 2 when w < 0 then 5 else 2 end,
+       case when w < 0 then 5 else 2 end,
+       case when reps_first then 2 end,
+       case when reps_first then greatest(hi, case when category = '核心' then 30 else 20 end) end,
+       hi,
        active, sort
 from (
   select x.*,
          coalesce((target->>'weight')::numeric,
-                  case when progression = 'range' then 0 end,
+                  case when reps_first then 0 end,
                   (select max((e->>'kg')::numeric) from jsonb_array_elements(coalesce(last_sets, '[]')) e)) as w,
          coalesce((target->>'sets')::int, jsonb_array_length(last_sets), 3) as s,
          coalesce((target->>'reps')::int,
@@ -106,8 +109,8 @@ from (
 ) q;
 
 -- 活動類別（HIIT、爬山等）各建立一個同名、不啟用漸進的有氧動作
-insert into public.exercises (user_id, category_id, name, measure, progression, sets, step, sort)
-select user_id, id, name, 'cardio', 'none', 1, 1, 0 from m_cat where activity;
+insert into public.exercises (user_id, category_id, name, measure, sets, sort)
+select user_id, id, name, 'cardio', 1, 0 from m_cat where activity;
 
 -- 場次：有訓練紀錄或活動紀錄的每一天各一個；體重取當天或之前最近一次
 create temp table m_day on commit drop as
@@ -139,7 +142,7 @@ group by w.user_id, ms.id, x.id, w.date, w.exercise;
 insert into public.entries (id, user_id, session_id, exercise_id, position, plan, note)
 select me.id, me.user_id, me.session_id, me.exercise_id, me.position,
        jsonb_build_object('weight', x.weight, 'next_weight', null, 'sets', x.sets, 'rep_lo', x.rep_lo,
-                          'rep_hi', x.rep_hi, 'progression', x.progression, 'source', 'migrated'),
+                          'rep_hi', x.rep_hi, 'source', 'migrated'),
        me.note
 from m_entry me join public.exercises x on x.id = me.exercise_id;
 

@@ -1,7 +1,6 @@
 // v2 的資料型別：與 supabase/schema.sql 的資料表一一對應（欄位同名）
 
 export type Measure = 'reps' | 'seconds' | 'cardio'
-export type Progression = 'weight' | 'range' | 'none'
 export type Side = 'both' | 'left' | 'right'
 export type SetKind = 'warmup' | 'working'
 
@@ -26,7 +25,6 @@ export interface Category {
 
 /** 動作的計畫欄位（也是動作紀錄上的計畫快照） */
 export interface Plan {
-  progression: Progression
   /** 目前重量 W（輔助為負數）；不需要重量的動作為 null */
   weight: number | null
   /** 不為 null＝適應期：第 1 組 W（銜接組）、其餘 W′ */
@@ -45,8 +43,14 @@ export interface Exercise extends Plan {
   unilateral: boolean
   /** 體重係數 f：有效負重 L = kg + f × 體重 */
   bw_factor: number
-  /** 加重幅度（kg）；範圍上移時為次數或秒數 */
-  step: number
+  /** 加重幅度（kg）；null＝不加重 */
+  step: number | null
+  /** 範圍上移幅度（次數或秒數）；null＝不上移 */
+  rep_step: number | null
+  /** 範圍上限最多到多少；null＝不限 */
+  rep_cap: number | null
+  /** 加重後範圍回到的上限（範圍寬度不變） */
+  rep_hi_base: number | null
   active: boolean
   sort: number
   note: string | null
@@ -131,7 +135,6 @@ export interface EntryLog {
 }
 
 export const planOf = (x: Plan): Plan => ({
-  progression: x.progression,
   weight: x.weight,
   next_weight: x.next_weight,
   sets: x.sets,

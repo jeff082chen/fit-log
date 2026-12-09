@@ -8,8 +8,8 @@ import { planOf, type EntryLog, type Exercise, type Side, type WorkSet } from '.
 const opt = { failure_blocks_increase: true, bridge_set: true }
 
 const ex = (o: Partial<Exercise> = {}): Exercise => ({
-  id: 'x', category_id: 'c', name: '臥推', measure: 'reps', unilateral: false, bw_factor: 0, progression: 'weight',
-  weight: 24, next_weight: null, sets: 3, rep_lo: 9, rep_hi: 12, step: 2, active: true, sort: 0, note: null, ...o,
+  id: 'x', category_id: 'c', name: '臥推', measure: 'reps', unilateral: false, bw_factor: 0,
+  weight: 24, next_weight: null, sets: 3, rep_lo: 9, rep_hi: 12, step: 2, rep_step: null, rep_cap: null, rep_hi_base: null, active: true, sort: 0, note: null, ...o,
 })
 
 let n = 0
@@ -34,7 +34,7 @@ describe('累積期', () => {
   it('每組都到上限、最後一組沒有力竭 → 加重並進入適應期', () => {
     const e = ex()
     expect(evaluate(e, [log(e, 'd1', [[24, 12], [24, 12], [24, 12, false]])], opt)).toEqual({
-      kind: 'increase', plan: { ...planOf(e), next_weight: 26 },
+      kind: 'increase', plan: { ...planOf(e), next_weight: 26 }, alt: null,
     })
   })
   it('最後一組力竭 → 維持；關掉「力竭時不加重」則加重', () => {
@@ -69,11 +69,11 @@ describe('累積期', () => {
     expect(evaluate(e, [log(e, 'd1', [[-60, 8], [-60, 8], [-60, 8]])], opt)).toMatchObject({ kind: 'increase', plan: { next_weight: -55 } })
   })
   it('範圍上移：上限與下限一起加 Δ', () => {
-    const e = ex({ progression: 'range', weight: 0, rep_lo: 17, rep_hi: 20 })
+    const e = ex({ step: null, rep_step: 2, weight: 0, rep_lo: 17, rep_hi: 20 })
     expect(evaluate(e, [log(e, 'd1', [[0, 20], [0, 20], [0, 20]])], opt)).toMatchObject({ kind: 'range_up', plan: { rep_lo: 19, rep_hi: 22, next_weight: null } })
   })
   it('計秒動作看秒數', () => {
-    const e = ex({ measure: 'seconds', progression: 'range', weight: 0, rep_lo: 45, rep_hi: 60, step: 5 })
+    const e = ex({ measure: 'seconds', step: null, rep_step: 5, weight: 0, rep_lo: 45, rep_hi: 60 })
     const l = log(e, 'd1', [[0, null], [0, null], [0, null]])
     l.sets.forEach((s) => (s.seconds = 60))
     expect(evaluate(e, [l], opt)).toMatchObject({ kind: 'range_up', plan: { rep_hi: 65 } })
@@ -144,7 +144,7 @@ describe('屬性組合：計量 × 達到上限時 × 單邊', () => {
     expect(achievement(a, secs(log(a, 'd1', [[5, null], [7, null], [7, null]]), [60, 50, 44]), opt)).toEqual({ got: 94, max: 120 })
   })
   it('單邊計秒＋範圍上移：兩側都到上限', () => {
-    const e = ex({ measure: 'seconds', unilateral: true, progression: 'range', weight: 0, sets: 1, rep_lo: 30, rep_hi: 45, step: 5 })
+    const e = ex({ measure: 'seconds', unilateral: true, step: null, rep_step: 5, weight: 0, sets: 1, rep_lo: 30, rep_hi: 45 })
     const l = secs(log(e, 'd1', [[0, null, false, 'left'], [0, null, false, 'right']]), [45, 44])
     expect(evaluate(e, [l], opt).kind).toBe('maintain')
     expect(evaluate(e, [secs(l, [45, 45])], opt)).toMatchObject({ kind: 'range_up', plan: { rep_lo: 35, rep_hi: 50 } })
@@ -153,6 +153,46 @@ describe('屬性組合：計量 × 達到上限時 × 單邊', () => {
     const e = ex({ unilateral: true, bw_factor: 1, weight: -30, next_weight: -25, sets: 2, rep_lo: 5, rep_hi: 8, step: 5 })
     expect(prefill(e, [], opt).map((r) => `${r.side}:${r.kg}`)).toEqual(['left:-30', 'right:-30', 'left:-25', 'right:-25'])
     expect(evaluate(e, [log(e, 'd1', [[-30, 8, false, 'left'], [-30, 8, false, 'right'], [-25, 5, false, 'left'], [-25, 5, false, 'right']])], opt).kind).toBe('adapted')
+  })
+})
+
+describe('雙軌進步：先加次數到封頂，再加重並讓範圍回到起始值', () => {
+  const push = ex({ bw_factor: 0.65, weight: 0, rep_lo: 9, rep_hi: 12, rep_hi_base: 12, step: 2, rep_step: 2, rep_cap: 16 })
+  const full = (e: Exercise, v: number) => log(e, 'd1', [[e.weight, v], [e.weight, v], [e.weight, v]])
+  it('未到封頂：建議範圍上移，替代選項是加重', () => {
+    const v = evaluate(push, [full(push, 12)], opt)
+    expect(v).toMatchObject({ kind: 'range_up', plan: { rep_lo: 11, rep_hi: 14, next_weight: null } })
+    expect(v.kind === 'range_up' && v.alt).toMatchObject({ kind: 'increase', plan: { next_weight: 2, rep_lo: 9, rep_hi: 12 } })
+  })
+  it('上移後剛好等於封頂仍可上移；超過封頂就改加重，範圍回到起始值、寬度不變', () => {
+    const at14 = { ...push, rep_lo: 11, rep_hi: 14 }
+    expect(evaluate(at14, [full(at14, 14)], opt)).toMatchObject({ kind: 'range_up', plan: { rep_lo: 13, rep_hi: 16 } })
+    const at16 = { ...push, rep_lo: 13, rep_hi: 16 }
+    expect(evaluate(at16, [full(at16, 16)], opt)).toEqual({
+      kind: 'increase', plan: { weight: 0, next_weight: 2, sets: 3, rep_lo: 9, rep_hi: 12 }, alt: null,
+    })
+  })
+  it('加重後走正常的適應期（含銜接組），適應完成後又從加次數開始', () => {
+    const a = { ...push, next_weight: 2 }
+    expect(prefill(a, [], opt).map((r) => [r.kg, r.value])).toEqual([[0, 9], [2, 9], [2, 9]])
+    expect(evaluate(a, [log(a, 'd1', [[0, 12], [2, 9], [2, 10]])], opt)).toMatchObject({ kind: 'adapted', plan: { weight: 2, next_weight: null } })
+    const b = { ...push, weight: 2 }
+    expect(evaluate(b, [full(b, 12)], opt)).toMatchObject({ kind: 'range_up', plan: { rep_hi: 14 } })
+  })
+  it('沒有封頂：一直上移；不設加重幅度：到封頂後維持', () => {
+    const noCap = { ...push, rep_cap: null, rep_lo: 29, rep_hi: 32 }
+    expect(evaluate(noCap, [full(noCap, 32)], opt)).toMatchObject({ kind: 'range_up', plan: { rep_hi: 34 } })
+    const noStep = { ...push, step: null, rep_lo: 13, rep_hi: 16 }
+    expect(evaluate(noStep, [full(noStep, 16)], opt).kind).toBe('maintain')
+    expect(evaluate({ ...push, step: null }, [full(push, 12)], opt)).toMatchObject({ kind: 'range_up', alt: null })
+  })
+  it('兩條路都關掉：不產生建議', () => {
+    const off = { ...push, step: null, rep_step: null }
+    expect(evaluate(off, [full(off, 12)], opt).kind).toBe('maintain')
+  })
+  it('外部重量沒有範圍上移：直接加重，範圍不變', () => {
+    const e = ex({ rep_hi_base: 12 })
+    expect(evaluate(e, [full(e, 12)], opt)).toMatchObject({ kind: 'increase', plan: { rep_lo: 9, rep_hi: 12 }, alt: null })
   })
 })
 
@@ -208,7 +248,7 @@ describe('指標', () => {
     l.sets[0].seconds = 70
     l.sets[1].seconds = 50
     expect(records(t, [l])).toMatchObject({ bestByKg: [{ kg: 0, value: 70 }, { kg: 5, value: 50 }], heaviest: { kg: 5 } })
-    const c = ex({ measure: 'cardio', progression: 'none', rep_lo: null, rep_hi: null })
+    const c = ex({ measure: 'cardio', step: null, rep_lo: null, rep_hi: null })
     const cl = log(c, 'd2', [[null, null]])
     cl.sets[0].seconds = 1800
     expect(records(c, [cl])).toMatchObject({ bestByKg: [], heaviest: null, longest: { seconds: 1800, date: 'd2' } })
@@ -262,9 +302,11 @@ describe('類型預設', () => {
     expect(fromPreset('bodyweight', 5)).toMatchObject({ weight: 5, step: 2 })
     expect(fromPreset('external', 20)).toMatchObject({ weight: 20, rep_lo: 9, rep_hi: 12 })
   })
-  it('伏地挺身類：徒手時增加次數，有負重時加重；加重幅度可自訂', () => {
-    expect(fromPreset('partial', 0)).toMatchObject({ progression: 'range', bw_factor: 0.65 })
-    expect(fromPreset('partial', 10, 2.5)).toMatchObject({ progression: 'weight', weight: 10, step: 2.5 })
-    expect(fromPreset('calisthenics', 5)).toMatchObject({ progression: 'weight' })
+  it('伏地挺身類：先加次數到封頂，再加重；兩條路都可以在建立時改或關掉', () => {
+    expect(fromPreset('partial', 0)).toMatchObject({ bw_factor: 0.65, step: 2, rep_step: 2, rep_cap: 20, rep_hi_base: 12 })
+    expect(fromPreset('partial', 10, { step: 2.5 })).toMatchObject({ weight: 10, step: 2.5, rep_step: 2 })
+    expect(fromPreset('partial', 0, { step: null })).toMatchObject({ step: null, rep_step: 2 })
+    expect(fromPreset('calisthenics', 5, { rep_step: null })).toMatchObject({ step: 2, rep_step: null })
+    expect(fromPreset('cardio', null)).toMatchObject({ step: null, rep_step: null, rep_cap: null })
   })
 })
