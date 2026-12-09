@@ -15,12 +15,31 @@ export interface Settings {
   bridge_set: boolean
 }
 
+/** 類別（部位）：新增動作時的分組與每週組數的統計單位 */
 export interface Category {
+  id: string
+  name: string
+  sort: number
+}
+
+/** 課表：固定的動作組合，也是 Cycle 計數的單位 */
+export interface Routine {
   id: string
   name: string
   sort: number
   /** 下一輪 Cycle 的目標次數；0＝不列入 Cycle */
   cycle_target: number
+  active: boolean
+  note: string | null
+}
+
+export interface RoutineItem {
+  id: string
+  routine_id: string
+  exercise_id: string
+  position: number
+  /** 必做：當天每個必做動作都至少一組正式組才算完成課表 */
+  required: boolean
 }
 
 /** 動作的計畫欄位（也是動作紀錄上的計畫快照） */
@@ -107,7 +126,7 @@ export interface ProgressionEvent {
 export interface Cycle {
   id: string
   start_date: string
-  /** category_id → 該輪目標次數 */
+  /** routine_id → 該輪目標次數 */
   targets: Record<string, number>
 }
 

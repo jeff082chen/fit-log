@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { adjustPlan, achievement, evaluate, plannedKg, prefill } from './engine'
 import { estimateValue } from './estimate'
-import { cycleStatuses, pendingCycles } from './cycle'
+import { cycleStatuses, pendingCycles, routineDays } from './cycle'
 import { bodyWeightOn, dayCategories, effectiveLoad, records, volume, weekStart, weeklySets, workingSetCount } from './metrics'
 import { newExerciseFields } from './presets'
 import { planOf, type EntryLog, type Exercise, type Side, type WorkSet } from './types'
@@ -282,7 +282,7 @@ describe('Cycle', () => {
     ['2026-11-28', new Set(['push'])],
     ['2026-11-30', new Set(['legs'])],
   ])
-  const cats = [{ id: 'legs', name: '腿', sort: 1, cycle_target: 2 }, { id: 'push', name: '推', sort: 2, cycle_target: 1 }]
+  const cats = [{ id: 'legs', cycle_target: 2, active: true }, { id: 'push', cycle_target: 1, active: true }, { id: 'off', cycle_target: 5, active: false }]
   const c1 = { id: 'c1', start_date: '2026-11-24', targets: { legs: 2, push: 1 } }
   it('同一天同類別只算一次；完成日', () => {
     const [s] = cycleStatuses([c1], days)
@@ -293,6 +293,25 @@ describe('Cycle', () => {
     const p = pendingCycles([c1], days, cats)
     expect(p.map((c) => c.start_date)).toEqual(['2026-11-28'])
     expect(pendingCycles([c1, { id: 'c2', ...p[0] }], days, cats)).toEqual([])
+  })
+  it('課表完成：必做都至少一組正式組；可同時完成多個課表；熱身組不算', () => {
+    const a = ex({ id: 'a' }), b = ex({ id: 'b' }), c = ex({ id: 'c' })
+    const items = [
+      { routine_id: 'push', exercise_id: 'a', required: true },
+      { routine_id: 'push', exercise_id: 'b', required: false },
+      { routine_id: 'core', exercise_id: 'c', required: true },
+      { routine_id: 'opt', exercise_id: 'b', required: false },
+      { routine_id: 'opt', exercise_id: 'c', required: false },
+    ]
+    const logs = [
+      log(a, 'd1', [[24, 12]]), log(c, 'd1', [[0, 20]]),
+      log(b, 'd2', [[10, 10]]),
+      log(a, 'd3', [[10, 10, false, 'both', 'warmup']]), log(c, 'd3', [[0, 20]]),
+    ]
+    const days = routineDays(logs, items)
+    expect([...days.get('d1')!].sort()).toEqual(['core', 'opt', 'push'])
+    expect([...days.get('d2')!]).toEqual(['opt'])
+    expect([...days.get('d3')!].sort()).toEqual(['core', 'opt'])
   })
   it('手動開的新一輪會截斷上一輪', () => {
     const s = cycleStatuses([c1, { id: 'c2', start_date: '2026-11-26', targets: { legs: 5 } }], days)

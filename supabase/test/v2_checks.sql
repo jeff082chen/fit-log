@@ -67,7 +67,8 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', :'uid', true);
 create temp table before_counts as
 select (select count(*) from sets) s, (select count(*) from entries) e, (select sum(reps) from sets) r,
-       (select count(*) from body_metrics) b, (select count(*) from food_logs) f;
+       (select count(*) from body_metrics) b, (select count(*) from food_logs) f,
+       (select count(*) from routine_items where required) ri;
 select restore_backup(jsonb_build_object(
   'settings', (select to_jsonb(x) from settings x),
   'categories', (select jsonb_agg(to_jsonb(x)) from categories x),
@@ -76,6 +77,8 @@ select restore_backup(jsonb_build_object(
   'entries', (select jsonb_agg(to_jsonb(x)) from entries x),
   'sets', (select jsonb_agg(to_jsonb(x)) from sets x),
   'progression_events', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from progression_events x),
+  'routines', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from routines x),
+  'routine_items', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from routine_items x),
   'cycles', (select jsonb_agg(to_jsonb(x)) from cycles x),
   'body_metrics', (select jsonb_agg(to_jsonb(x)) from body_metrics x),
   'food_logs', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from food_logs x),
@@ -83,8 +86,9 @@ select restore_backup(jsonb_build_object(
 )) as restored;
 do $$ begin
   if (select row((select count(*) from sets), (select count(*) from entries), (select sum(reps) from sets),
-                 (select count(*) from body_metrics), (select count(*) from food_logs))::text) <>
-     (select row(s, e, r, b, f)::text from before_counts) then
+                 (select count(*) from body_metrics), (select count(*) from food_logs),
+                 (select count(*) from routine_items where required))::text) <>
+     (select row(s, e, r, b, f, ri)::text from before_counts) then
     raise exception '還原後的資料與還原前不一致';
   end if;
 end $$;

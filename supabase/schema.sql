@@ -29,13 +29,12 @@ create table if not exists public.settings (
   updated_at timestamptz not null default now()
 );
 
--- ---------- 類別：分組與 Cycle 計數的單位 ----------
+-- ---------- 類別（部位）：新增動作時的分組，以及每週各部位組數的統計單位 ----------
 create table if not exists public.categories (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
   name text not null check (length(trim(name)) > 0),
   sort int not null default 0,
-  cycle_target int not null default 0 check (cycle_target >= 0), -- 下一輪 Cycle 的目標次數；0＝不列入 Cycle
   updated_at timestamptz not null default now(),
   unique (user_id, id),
   unique (user_id, name)
@@ -70,6 +69,38 @@ create table if not exists public.exercises (
   check (rep_lo is null or rep_hi is null or rep_lo <= rep_hi),
   check (next_weight is null or (weight is not null and next_weight > weight))
 );
+
+-- ---------- 課表：固定的動作組合，也是 Cycle 計數的單位 ----------
+-- 某天每個必做（required）動作都至少有一組正式組，這天就算完成這個課表；沒有必做動作時做了任一個就算。
+-- 完成與否由紀錄推算，訓練時不需要選課表；同一天可以完成多個課表。
+create table if not exists public.routines (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  name text not null check (length(trim(name)) > 0),
+  sort int not null default 0,
+  cycle_target int not null default 0 check (cycle_target >= 0), -- 下一輪 Cycle 的目標次數；0＝不列入 Cycle
+  active boolean not null default true,
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, id),
+  unique (user_id, name)
+);
+
+create table if not exists public.routine_items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  routine_id uuid not null,
+  exercise_id uuid not null,
+  position int not null default 0,
+  required boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (routine_id, exercise_id),
+  foreign key (user_id, routine_id) references public.routines (user_id, id) on delete cascade,
+  foreign key (user_id, exercise_id) references public.exercises (user_id, id) on delete cascade
+);
+create index if not exists routine_items_exercise on public.routine_items (exercise_id);
 
 -- ---------- 一次訓練 ----------
 create table if not exists public.sessions (
@@ -147,7 +178,7 @@ create table if not exists public.progression_events (
 create index if not exists progression_events_exercise on public.progression_events (exercise_id, date);
 
 -- ---------- Cycle：一列一輪 ----------
--- targets：該輪目標的快照 {"<category_id>": 次數, ...}
+-- targets：該輪目標的快照 {"<routine_id>": 次數, ...}
 create table if not exists public.cycles (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
@@ -217,7 +248,7 @@ create unique index if not exists food_gaps_user_date_meal on public.food_gaps (
 do $$
 declare t text;
 begin
-  foreach t in array array['settings','categories','exercises','sessions','entries','sets',
+  foreach t in array array['settings','categories','exercises','routines','routine_items','sessions','entries','sets',
                            'progression_events','cycles','body_metrics','food_logs','food_gaps'] loop
     execute format('drop trigger if exists touch_updated_at on public.%I', t);
     execute format('create trigger touch_updated_at before update on public.%I
@@ -323,7 +354,7 @@ end $$;
 
 -- 從 JSON 備份還原：刪除自己的全部資料後寫入備份內容。
 -- p_data 的格式與 App 匯出的 JSON 相同：{settings, categories, exercises, sessions, entries, sets,
---   progression_events, cycles, body_metrics, food_logs, food_gaps}；各鍵為該表的列（欄位同名）。
+--   progression_events, routines, routine_items, cycles, body_metrics, food_logs, food_gaps}；各鍵為該表的列（欄位同名）。
 create or replace function public.restore_backup(p_data jsonb)
 returns jsonb
 language plpgsql
@@ -342,6 +373,7 @@ begin
 
   delete from progression_events where user_id = uid;
   delete from sessions where user_id = uid;      -- 連帶刪除 entries、sets
+  delete from routines where user_id = uid;      -- 連帶刪除 routine_items
   delete from exercises where user_id = uid;
   delete from categories where user_id = uid;
   delete from cycles where user_id = uid;
@@ -359,8 +391,8 @@ begin
       failure_blocks_increase = excluded.failure_blocks_increase, bridge_set = excluded.bridge_set;
   end if;
 
-  insert into categories (id, user_id, name, sort, cycle_target)
-  select r.id, uid, r.name, coalesce(r.sort, 0), coalesce(r.cycle_target, 0)
+  insert into categories (id, user_id, name, sort)
+  select r.id, uid, r.name, coalesce(r.sort, 0)
   from jsonb_populate_recordset(null::categories, coalesce(p_data->'categories', '[]')) r;
   get diagnostics n = row_count; result := result || jsonb_build_object('categories', n);
 
@@ -373,6 +405,18 @@ begin
          coalesce(r.created_at, now())
   from jsonb_populate_recordset(null::exercises, p_data->'exercises') r;
   get diagnostics n = row_count; result := result || jsonb_build_object('exercises', n);
+
+  insert into routines (id, user_id, name, sort, cycle_target, active, note, created_at)
+  select r.id, uid, r.name, coalesce(r.sort, 0), coalesce(r.cycle_target, 0), coalesce(r.active, true), r.note,
+         coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::routines, coalesce(p_data->'routines', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('routines', n);
+
+  insert into routine_items (id, user_id, routine_id, exercise_id, position, required, created_at)
+  select r.id, uid, r.routine_id, r.exercise_id, coalesce(r.position, 0), coalesce(r.required, true),
+         coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::routine_items, coalesce(p_data->'routine_items', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('routine_items', n);
 
   insert into sessions (id, user_id, date, started_at, ended_at, body_weight, note, created_at)
   select r.id, uid, r.date, r.started_at, r.ended_at, r.body_weight, r.note, coalesce(r.created_at, now())

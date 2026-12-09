@@ -53,8 +53,8 @@ from items i
 where i.item <> '開始新 Cycle'
   and not exists (select 1 from strength st where st.user_id = i.user_id and st.item = i.item);
 
-insert into public.categories (id, user_id, name, sort, cycle_target)
-select id, user_id, name, sort, cycle_target from m_cat;
+insert into public.categories (id, user_id, name, sort)
+select id, user_id, name, sort from m_cat;
 
 -- 動作
 create temp table m_ex on commit drop as
@@ -189,6 +189,15 @@ from m_extra me;
 insert into public.sets (user_id, entry_id, idx, side, kind)
 select user_id, entry_id, 1, 'both', 'working' from m_extra;
 
+-- 課表：每個類別一個同名課表，包含該類別所有啟用中的動作（全部必做），Cycle 目標沿用類別的設定
+insert into public.routines (id, user_id, name, sort, cycle_target)
+select id, user_id, name, sort, cycle_target from m_cat;
+
+insert into public.routine_items (user_id, routine_id, exercise_id, position, required)
+select x.user_id, x.category_id, x.id, row_number() over (partition by x.category_id order by x.sort, x.name), true
+from public.exercises x
+where x.active;
+
 -- Cycle：每個「開始新 Cycle」標記一輪，目標取目前設定；沒有標記時從第一筆紀錄開始
 insert into public.cycles (user_id, start_date, targets)
 select starts.user_id, starts.date,
@@ -234,7 +243,12 @@ begin
       where se.user_id = l.user_id and se.date = l.date and mc.item = l.item and s.kind = 'working');
   if bad is not null then raise exception '遷移檢查失敗：每日紀錄沒有對應（%）', bad; end if;
 
-  -- 3. 身體組成筆數不變
+  -- 3. 有 Cycle 目標的課表都有動作
+  select string_agg(r.name, '、') into bad from public.routines r
+  where r.cycle_target > 0 and not exists (select 1 from public.routine_items i where i.routine_id = r.id);
+  if bad is not null then raise exception '遷移檢查失敗：課表沒有動作（%）', bad; end if;
+
+  -- 4. 身體組成筆數不變
   if (select count(*) from public.body_metrics) <> (select count(*) from public.v1_body_metrics) then
     raise exception '遷移檢查失敗：身體組成筆數不一致';
   end if;

@@ -7,7 +7,7 @@
 export type Row = { id: string | number } & Record<string, unknown>
 
 export const TABLES = [
-  'categories', 'exercises', 'sessions', 'entries', 'sets', 'progression_events', 'cycles',
+  'categories', 'exercises', 'routines', 'routine_items', 'sessions', 'entries', 'sets', 'progression_events', 'cycles',
   'body_metrics', 'food_logs', 'food_gaps',
 ] as const
 export type Table = (typeof TABLES)[number]
@@ -23,7 +23,8 @@ export interface DataState {
 const CHILDREN: Partial<Record<Table, { table: Table; key: string }[]>> = {
   sessions: [{ table: 'entries', key: 'session_id' }],
   entries: [{ table: 'sets', key: 'entry_id' }],
-  exercises: [{ table: 'progression_events', key: 'exercise_id' }],
+  exercises: [{ table: 'progression_events', key: 'exercise_id' }, { table: 'routine_items', key: 'exercise_id' }],
+  routines: [{ table: 'routine_items', key: 'routine_id' }],
 }
 
 export type Op =

@@ -1,8 +1,8 @@
-// Cycle：每一輪是 cycles 的一列（開始日＋目標快照）。
-// 某天只要某類別至少完成一組正式組，就算該類別完成 1 次，同一天不重複計算。
-// 本輪各項都達標後，下一個有紀錄的日子自動開新一輪，目標取當時設定（categories.cycle_target）。
+// Cycle：每一輪是 cycles 的一列（開始日＋目標快照，以課表計）。
+// 某天每個必做動作都至少有一組正式組，就算完成該課表 1 次；同一天同一課表不重複計算，但可以同時完成多個課表。
+// 本輪各項都達標後，下一個有紀錄的日子自動開新一輪，目標取當時課表的設定（routines.cycle_target）。
 
-import type { Category, Cycle } from './types'
+import type { Cycle, EntryLog, Routine, RoutineItem } from './types'
 
 export interface CycleStatus {
   cycle: Cycle
@@ -13,6 +13,32 @@ export interface CycleStatus {
   completedOn: string | null
 }
 
+/** 某個課表在「當天做過的動作」下是否完成：必做都做了；沒有必做時做了任一個 */
+export function routineDone(items: Pick<RoutineItem, 'exercise_id' | 'required'>[], done: Set<string>): boolean {
+  if (!items.length) return false
+  const required = items.filter((i) => i.required)
+  return required.length ? required.every((i) => done.has(i.exercise_id)) : items.some((i) => done.has(i.exercise_id))
+}
+
+/** 每天完成了哪些課表（只列有完成任何課表的日子） */
+export function routineDays(logs: EntryLog[], items: Pick<RoutineItem, 'routine_id' | 'exercise_id' | 'required'>[]): Map<string, Set<string>> {
+  const doneByDay = new Map<string, Set<string>>()
+  for (const log of logs) {
+    if (!log.sets.some((s) => s.kind === 'working')) continue
+    const set = doneByDay.get(log.date) ?? new Set<string>()
+    set.add(log.entry.exercise_id)
+    doneByDay.set(log.date, set)
+  }
+  const byRoutine = new Map<string, typeof items>()
+  for (const it of items) byRoutine.set(it.routine_id, [...(byRoutine.get(it.routine_id) ?? []), it])
+  const out = new Map<string, Set<string>>()
+  for (const [date, done] of doneByDay) {
+    const finished = new Set([...byRoutine].filter(([, its]) => routineDone(its, done)).map(([id]) => id))
+    if (finished.size) out.set(date, finished)
+  }
+  return out
+}
+
 function addDays(date: string, n: number): string {
   const d = new Date(`${date}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + n)
@@ -20,9 +46,9 @@ function addDays(date: string, n: number): string {
 }
 
 const isDone = (targets: Record<string, number>, counts: Record<string, number>) =>
-  Object.entries(targets).every(([cat, t]) => t <= 0 || (counts[cat] ?? 0) >= t)
+  Object.entries(targets).every(([id, t]) => t <= 0 || (counts[id] ?? 0) >= t)
 
-/** 計算每一輪的進度（cycles 依開始日排序） */
+/** 計算每一輪的進度（cycles 依開始日排序）；days 來自 routineDays */
 export function cycleStatuses(cycles: Cycle[], days: Map<string, Set<string>>): CycleStatus[] {
   const sorted = [...cycles].sort((a, b) => a.start_date.localeCompare(b.start_date))
   const dates = [...days.keys()].sort()
@@ -33,7 +59,7 @@ export function cycleStatuses(cycles: Cycle[], days: Map<string, Set<string>>): 
     let completedOn: string | null = null
     for (const d of dates) {
       if (d < cycle.start_date || (end && d > end)) continue
-      for (const cat of days.get(d)!) counts[cat] = (counts[cat] ?? 0) + 1
+      for (const id of days.get(d)!) counts[id] = (counts[id] ?? 0) + 1
       if (!completedOn && Object.keys(cycle.targets).length && isDone(cycle.targets, counts)) completedOn = d
     }
     return { cycle, end, counts, completedOn }
@@ -45,8 +71,8 @@ export function cycleStatuses(cycles: Cycle[], days: Map<string, Set<string>>): 
  * 新一輪從完成日之後第一個有紀錄的日子開始；若那一輪也已完成，繼續往下推。
  * 回傳的列沒有 id，由呼叫端產生。
  */
-export function pendingCycles(cycles: Cycle[], days: Map<string, Set<string>>, categories: Category[]): Omit<Cycle, 'id'>[] {
-  const targets = Object.fromEntries(categories.filter((c) => c.cycle_target > 0).map((c) => [c.id, c.cycle_target]))
+export function pendingCycles(cycles: Cycle[], days: Map<string, Set<string>>, routines: Pick<Routine, 'id' | 'cycle_target' | 'active'>[]): Omit<Cycle, 'id'>[] {
+  const targets = Object.fromEntries(routines.filter((r) => r.active && r.cycle_target > 0).map((r) => [r.id, r.cycle_target]))
   if (!Object.keys(targets).length) return []
   const all: Cycle[] = [...cycles]
   const out: Omit<Cycle, 'id'>[] = []
