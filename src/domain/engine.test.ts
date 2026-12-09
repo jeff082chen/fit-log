@@ -25,7 +25,7 @@ const log = (e: Exercise, date: string, sets: S[], plan = planOf(e)): EntryLog =
     sets: sets.map(([kg, reps, failure, side = 'both', kind = 'working']) => {
       idxBySide[side] = (idxBySide[side] ?? 0) + 1
       return { id: `${id}-${side}-${idxBySide[side]}`, entry_id: id, idx: idxBySide[side], side, kind, kg, reps, seconds: null,
-        distance_m: null, failure: failure ?? null, done_at: null }
+        avg_hr: null, max_hr: null, failure: failure ?? null, done_at: null }
     }),
   }
 }
@@ -220,5 +220,10 @@ describe('類型預設', () => {
     expect(fromPreset('bodyweight', -60)).toMatchObject({ weight: -60, step: 5, bw_factor: 1 })
     expect(fromPreset('bodyweight', 5)).toMatchObject({ weight: 5, step: 2 })
     expect(fromPreset('external', 20)).toMatchObject({ weight: 20, rep_lo: 9, rep_hi: 12 })
+  })
+  it('伏地挺身類：徒手時增加次數，有負重時加重；加重幅度可自訂', () => {
+    expect(fromPreset('partial', 0)).toMatchObject({ progression: 'range', bw_factor: 0.65 })
+    expect(fromPreset('partial', 10, 2.5)).toMatchObject({ progression: 'weight', weight: 10, step: 2.5 })
+    expect(fromPreset('calisthenics', 5)).toMatchObject({ progression: 'weight' })
   })
 })

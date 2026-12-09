@@ -20,9 +20,9 @@ export const PRESETS: Preset[] = [
     fields: { measure: 'reps', bw_factor: 0, progression: 'weight', sets: 3, rep_lo: 9, rep_hi: 12, step: 2, weight: null } },
   { key: 'bodyweight', label: '全身自重', examples: '引體、雙槓撐體', asksWeight: true,
     fields: { measure: 'reps', bw_factor: 1, progression: 'weight', sets: 3, rep_lo: 5, rep_hi: 8, step: 2, weight: 0 } },
-  { key: 'partial', label: '部分自重', examples: '伏地挺身', asksWeight: false,
+  { key: 'partial', label: '部分自重', examples: '伏地挺身', asksWeight: true,
     fields: { measure: 'reps', bw_factor: 0.65, progression: 'range', sets: 3, rep_lo: 9, rep_hi: 12, step: 2, weight: 0 } },
-  { key: 'calisthenics', label: '徒手計次', examples: '捲腹、抬腿、俄羅斯轉體', asksWeight: false,
+  { key: 'calisthenics', label: '徒手計次', examples: '捲腹、抬腿、俄羅斯轉體', asksWeight: true,
     fields: { measure: 'reps', bw_factor: 0, progression: 'range', sets: 3, rep_lo: 17, rep_hi: 20, step: 2, weight: 0 } },
   { key: 'timed', label: '計時', examples: '棒式', asksWeight: false,
     fields: { measure: 'seconds', bw_factor: 0, progression: 'range', sets: 3, rep_lo: 45, rep_hi: 60, step: 5, weight: 0 } },
@@ -30,11 +30,17 @@ export const PRESETS: Preset[] = [
     fields: { measure: 'cardio', bw_factor: 0, progression: 'none', sets: 1, rep_lo: null, rep_hi: null, step: 1, weight: null } },
 ]
 
-/** 依預設建立動作的屬性；全身自重的起始重量為負數（輔助）時，加重幅度改為 5 kg */
-export function fromPreset(key: PresetKey, weight: number | null): PresetFields {
+/**
+ * 依類型建立動作的屬性。
+ * - 部分自重、徒手計次：起始負重為 0 時達到上限改為增加次數（範圍上移），大於 0 時加重。
+ * - 加重幅度未指定時：全身自重用輔助（負數）為 5 kg；徒手且範圍上移時為 2 下；其餘照類型預設。
+ */
+export function fromPreset(key: PresetKey, weight: number | null, step?: number | null): PresetFields {
   const p = PRESETS.find((x) => x.key === key)!
   const fields = { ...p.fields }
   if (p.asksWeight) fields.weight = weight ?? fields.weight ?? 0
+  if ((key === 'partial' || key === 'calisthenics') && (fields.weight ?? 0) > 0) fields.progression = 'weight'
   if (key === 'bodyweight' && (fields.weight ?? 0) < 0) fields.step = 5
+  if (step != null && step > 0) fields.step = step
   return fields
 }

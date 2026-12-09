@@ -84,8 +84,11 @@ export interface WorkSet {
   kind: SetKind
   kg: number | null
   reps: number | null
+  /** 計秒動作的秒數；有氧的總時間（秒） */
   seconds: number | null
-  distance_m: number | null
+  /** 有氧：平均心率、最大心率 */
+  avg_hr: number | null
+  max_hr: number | null
   /** 只在最後一組有意義：true 力竭、false 沒有、null 未記錄 */
   failure: boolean | null
   done_at: string | null

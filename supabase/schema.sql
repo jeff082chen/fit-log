@@ -119,8 +119,9 @@ create table if not exists public.sets (
   kind text not null default 'working' check (kind in ('warmup', 'working')),
   kg numeric,
   reps int check (reps >= 0),
-  seconds numeric check (seconds >= 0),
-  distance_m numeric check (distance_m >= 0),
+  seconds numeric check (seconds >= 0),          -- 計秒動作的秒數；有氧的總時間
+  avg_hr int check (avg_hr between 20 and 250),   -- 有氧：平均心率
+  max_hr int check (max_hr between 20 and 250),   -- 有氧：最大心率
   failure boolean,
   done_at timestamptz,
   created_at timestamptz not null default now(),
@@ -266,7 +267,8 @@ select
        when s.kg is not null and x.bw_factor = 0 then s.kg end as effective_load,
   s.reps,
   s.seconds,
-  s.distance_m,
+  s.avg_hr,
+  s.max_hr,
   s.failure,
   coalesce(s.kind = 'working' and s.kg = coalesce((e.plan->>'next_weight')::numeric, (e.plan->>'weight')::numeric), false)
     as at_plan_weight,
@@ -385,9 +387,9 @@ begin
   from jsonb_populate_recordset(null::entries, coalesce(p_data->'entries', '[]')) r;
   get diagnostics n = row_count; result := result || jsonb_build_object('entries', n);
 
-  insert into sets (id, user_id, entry_id, idx, side, kind, kg, reps, seconds, distance_m, failure, done_at, created_at)
+  insert into sets (id, user_id, entry_id, idx, side, kind, kg, reps, seconds, avg_hr, max_hr, failure, done_at, created_at)
   select r.id, uid, r.entry_id, r.idx, coalesce(r.side, 'both'), coalesce(r.kind, 'working'), r.kg, r.reps,
-         r.seconds, r.distance_m, r.failure, r.done_at, coalesce(r.created_at, now())
+         r.seconds, r.avg_hr, r.max_hr, r.failure, r.done_at, coalesce(r.created_at, now())
   from jsonb_populate_recordset(null::sets, coalesce(p_data->'sets', '[]')) r;
   get diagnostics n = row_count; result := result || jsonb_build_object('sets', n);
 
