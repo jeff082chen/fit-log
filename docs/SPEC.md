@@ -43,7 +43,8 @@ supabase/
 ├─ migrate_v1_to_v2.sql   v1 → v2 一次性遷移
 └─ test/                  本機遷移測試（個人資料副本放在被 gitignore 的 fixtures/）
 docs/             需求、規格、使用說明、資料說明
-.claude/skills/   給 Claude 的 skill：fit-log-food、fit-log-weekly-report
+.claude/skills/     給 Claude 的 skill：fit-log-food、fit-log-weekly-report（帳號版本的正本）
+.claude/schedules/  排程任務的定義備份：每週週報
 ```
 
 ## 2. 名詞與資料模型
