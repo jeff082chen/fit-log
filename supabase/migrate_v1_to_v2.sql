@@ -79,7 +79,7 @@ select gen_random_uuid() as id, a.user_id, a.name, a.category, a.sort, a.active,
        a.name = any(array(select jsonb_array_elements_text(coalesce(s.exercises->'_unilateral', '[]')))) as unilateral,
        case when a.category = '引體' or a.name = any(array(select jsonb_array_elements_text(coalesce(s.exercises->'_bodyweight', '[]')))) then 1.0
             when a.name like '%伏地挺身%' then 0.65 else 0 end as bw_factor,
-       (a.category = '核心' or a.name like '%伏地挺身%') as reps_first,  -- 徒手動作：先增加次數，到封頂再加重
+       (a.category = '核心' or a.name like '%伏地挺身%') as reps_first,  -- 徒手動作：起始重量 0
        t as target,
        lr.sets as last_sets
 from allx a
@@ -89,13 +89,9 @@ left join lateral (select s.exercises->'_targets'->a.name as t) tt on true
 left join last_row lr on lr.user_id = a.user_id and lr.exercise = a.name;
 
 insert into public.exercises (id, user_id, category_id, name, measure, unilateral, bw_factor,
-                              weight, sets, rep_lo, rep_hi, step, rep_step, rep_cap, rep_hi_base, active, sort)
+                              weight, sets, rep_lo, rep_hi, active, sort)
 select id, user_id, category_id, name, 'reps', unilateral, bw_factor,
        w, s, greatest(1, hi - 3), hi,
-       case when w < 0 then 5 else 2 end,
-       case when reps_first then 2 end,
-       case when reps_first then greatest(hi, case when category = '核心' then 30 else 20 end) end,
-       hi,
        active, sort
 from (
   select x.*,

@@ -9,7 +9,7 @@ export interface Settings {
   birth_date: string | null
   /** 每日飲食目標；沒有的鍵＝不設目標 */
   nutrition_targets: Record<string, number>
-  /** 最後一組力竭的那次不算達標 */
+  /** 最後一組力竭的那次不算達標（欄位名稱沿用 v2 初版） */
   failure_blocks_increase: boolean
   /** 加重後第一組先用原重量 */
   bridge_set: boolean
@@ -43,14 +43,6 @@ export interface Exercise extends Plan {
   unilateral: boolean
   /** 體重係數 f：有效負重 L = kg + f × 體重 */
   bw_factor: number
-  /** 加重幅度（kg）；null＝不加重 */
-  step: number | null
-  /** 範圍上移幅度（次數或秒數）；null＝不上移 */
-  rep_step: number | null
-  /** 範圍上限最多到多少；null＝不限 */
-  rep_cap: number | null
-  /** 加重後範圍回到的上限（範圍寬度不變） */
-  rep_hi_base: number | null
   active: boolean
   sort: number
   note: string | null
@@ -98,7 +90,8 @@ export interface WorkSet {
   done_at: string | null
 }
 
-export type EventKind = 'increase' | 'adapted' | 'revert' | 'manual'
+/** increase＝調高重量（進入適應期）；adjust＝其他計畫調整 */
+export type EventKind = 'increase' | 'adjust' | 'adapted' | 'revert'
 
 export interface ProgressionEvent {
   id: string

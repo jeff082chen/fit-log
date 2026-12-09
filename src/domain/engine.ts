@@ -1,61 +1,55 @@
 // 漸進加重引擎：純函式，不碰資料庫。
 //
+// 引擎只決定「什麼時候」，「調多少」由使用者決定。
 // 每個動作處於兩個階段之一：
 //   累積期（next_weight = null）：所有正式組用 W。
 //   適應期（next_weight = W′）：第 1 組用 W（銜接組，可在設定關閉），其餘用 W′。
 // 判斷只看計畫重量下的「前 S 組」正式組（適應期為前 S − 1 組 W′），之後多做的組不影響判斷。
-//   1. 累積期達標：S 組都在 W、都達到上限，且最後一組沒有力竭 →
-//      a. 有設定範圍上移、且上移後不超過封頂 → 整個範圍上移 rep_step（重量不變）；
-//      b. 否則有設定加重幅度 → 加重（W′ = W + step），進入適應期，範圍回到 rep_hi_base；
-//      兩種都可行時以 a 為建議、b 為替代選項，結束訓練時可以當次改選。
+//   1. 累積期：S 組都在 W、都達到上限，且最後一組沒有力竭 → 已達標，由使用者填下一步（adjustPlan）。
 //   2. 適應期：W′ 的組都達到下限 → 適應完成，所有組改用 W′。
 //   3. 適應期：連續兩次有 W′ 的組低於下限 → 建議退回（需要確認）。沒有做 W′ 組的那次不算。
 //   4. 其他 → 維持。
 
-import { planOf, type EntryLog, type Exercise, type Plan, type Side, type WorkSet } from './types'
+import { planOf, type EntryLog, type EventKind, type Exercise, type Plan, type Side, type WorkSet } from './types'
 
 export interface EngineOptions {
   failure_blocks_increase: boolean
   bridge_set: boolean
 }
 
-export type Step = { kind: 'increase' | 'range_up'; plan: Plan }
-
 export type Verdict =
-  | (Step & { alt: Step | null })
+  | { kind: 'achieved' }
   | { kind: 'adapted'; plan: Plan }
   | { kind: 'revert'; plan: Plan }
   | { kind: 'maintain' }
 
-type Rules = Pick<Exercise, 'step' | 'rep_step' | 'rep_cap' | 'rep_hi_base'>
+/** 這個動作是否參與判斷（有氧不判斷） */
+export const progresses = (ex: Pick<Exercise, 'measure' | 'rep_hi'>): boolean => ex.measure !== 'cardio' && ex.rep_hi !== null
 
-/** 這個動作是否會產生加重或範圍上移的建議 */
-export const progresses = (ex: Pick<Exercise, 'measure'> & Rules): boolean =>
-  ex.measure !== 'cardio' && (ex.step !== null || ex.rep_step !== null)
+export interface PlanInput {
+  /** 目標重量：累積期為 W，適應期為 W′ */
+  weight: number | null
+  sets: number
+  rep_lo: number | null
+  rep_hi: number | null
+}
 
-/** 累積期達標後可走的兩條路：範圍上移（未到封頂時）與加重（範圍回到起始值） */
-export function nextSteps(ex: Rules, plan: Plan): { rangeUp: Step | null; increase: Step | null } {
-  const lo = plan.rep_lo
-  const hi = plan.rep_hi
-  let rangeUp: Step | null = null
-  if (ex.rep_step !== null && hi !== null && (ex.rep_cap === null || hi + ex.rep_step <= ex.rep_cap)) {
-    rangeUp = { kind: 'range_up', plan: { ...plan, rep_lo: lo === null ? null : lo + ex.rep_step, rep_hi: hi + ex.rep_step } }
-  }
-  let increase: Step | null = null
-  if (ex.step !== null) {
-    const base = ex.rep_hi_base ?? hi
-    const width = lo !== null && hi !== null ? hi - lo : null
-    increase = {
-      kind: 'increase',
-      plan: {
-        ...plan,
-        next_weight: round((plan.weight ?? 0) + ex.step),
-        rep_hi: base,
-        rep_lo: base !== null && width !== null ? Math.max(1, base - width) : lo,
-      },
-    }
-  }
-  return { rangeUp, increase }
+/** 計畫的目標重量：適應期為 W′，否則為 W */
+export const targetWeight = (plan: Plan): number | null => plan.next_weight ?? plan.weight
+
+/**
+ * 使用者填的下一步 → 新計畫與事件類型。
+ * 目標重量高於目前的 W → 適應期（W 保留作銜接組、W′ = 目標重量）；否則直接以目標重量為 W。
+ * 事件：目標重量比原本高為 increase，其他為 adjust。沒有任何改變時回傳 null。
+ */
+export function adjustPlan(current: Plan, next: PlanInput): { plan: Plan; kind: EventKind } | null {
+  const base = current.weight
+  const raising = base !== null && next.weight !== null && next.weight > base
+  const plan: Plan = raising ? { ...next, weight: base, next_weight: next.weight } : { ...next, next_weight: null }
+  if (samePlan(current, plan)) return null
+  const before = targetWeight(current)
+  const kind: EventKind = before !== null && next.weight !== null && next.weight > before ? 'increase' : 'adjust'
+  return { plan, kind }
 }
 
 /** 組的量測值：計秒動作看秒數，其餘看次數 */
@@ -103,7 +97,7 @@ function adaptResult(ex: Exercise, log: EntryLog, plan: Plan, opt: EngineOptions
 export function evaluate(ex: Exercise, history: EntryLog[], opt: EngineOptions): Verdict {
   const last = history.at(-1)
   const plan = planOf(ex)
-  if (!last || !progresses(ex) || ex.rep_hi === null || !samePlan(last.entry.plan, plan)) return { kind: 'maintain' }
+  if (!last || !progresses(ex) || !samePlan(last.entry.plan, plan)) return { kind: 'maintain' }
 
   if (plan.next_weight === null) {
     const hi = plan.rep_hi!
@@ -113,11 +107,7 @@ export function evaluate(ex: Exercise, history: EntryLog[], opt: EngineOptions):
       if (!ss.every((s) => (valueOf(s, ex.measure) ?? 0) >= hi)) return false
       return !(opt.failure_blocks_increase && ss.at(-1)!.failure === true)
     })
-    if (!ok) return { kind: 'maintain' }
-    const { rangeUp, increase } = nextSteps(ex, plan)
-    if (rangeUp) return { ...rangeUp, alt: increase }
-    if (increase) return { ...increase, alt: null }
-    return { kind: 'maintain' }
+    return ok ? { kind: 'achieved' } : { kind: 'maintain' }
   }
 
   const r = adaptResult(ex, last, plan, opt)
@@ -135,8 +125,6 @@ export function evaluate(ex: Exercise, history: EntryLog[], opt: EngineOptions):
   }
   return { kind: 'maintain' }
 }
-
-const round = (x: number) => Math.round(x * 100) / 100
 
 /** 計畫給某一組的重量：適應期第 1 組為 W（銜接組），其餘為 W′ */
 export function plannedKg(plan: Plan, idx: number, opt: Pick<EngineOptions, 'bridge_set'>): number | null {

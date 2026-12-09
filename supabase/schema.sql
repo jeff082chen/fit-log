@@ -45,8 +45,7 @@ create table if not exists public.categories (
 -- 有效負重 L = kg + bw_factor × 當天體重；加重判斷只看 kg。
 -- 計畫：weight（目前重量 W）、sets（組數 S）、rep_lo..rep_hi（次數或秒數範圍）。
 -- next_weight 不為 null＝適應期：計畫為第 1 組 W（銜接組）、其餘用 next_weight（W′）。
--- 達到範圍上限時：有 rep_step 且上移後不超過 rep_cap → 範圍上移 rep_step；
---                否則有 step → 加重 step，範圍回到 rep_hi_base（寬度不變）；兩者都沒有＝不判斷。
+-- 達到範圍上限時只產生「已達標」，下一步的重量與範圍由使用者決定；調高重量時進入適應期。
 create table if not exists public.exercises (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
@@ -60,10 +59,6 @@ create table if not exists public.exercises (
   sets int not null default 3 check (sets between 1 and 20),
   rep_lo int check (rep_lo > 0),
   rep_hi int check (rep_hi > 0),
-  step numeric check (step > 0),            -- 加重幅度（kg）；null＝不加重
-  rep_step int check (rep_step > 0),        -- 範圍上移幅度（次數或秒數）；null＝不上移
-  rep_cap int check (rep_cap > 0),          -- 範圍上限最多到多少；null＝不限
-  rep_hi_base int check (rep_hi_base > 0),  -- 加重後範圍回到的上限
   active boolean not null default true,
   sort int not null default 0,
   note text,
@@ -73,7 +68,7 @@ create table if not exists public.exercises (
   unique (user_id, name),
   foreign key (user_id, category_id) references public.categories (user_id, id),
   check (rep_lo is null or rep_hi is null or rep_lo <= rep_hi),
-  check (next_weight is null or step is not null)
+  check (next_weight is null or (weight is not null and next_weight > weight))
 );
 
 -- ---------- 一次訓練 ----------
@@ -140,7 +135,7 @@ create table if not exists public.progression_events (
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
   exercise_id uuid not null,
   date date not null,
-  kind text not null check (kind in ('increase', 'adapted', 'revert', 'manual')),
+  kind text not null check (kind in ('increase', 'adjust', 'adapted', 'revert')),
   before jsonb not null, -- 調整前的計畫
   after jsonb not null,  -- 調整後的計畫
   entry_id uuid references public.entries on delete set null, -- 觸發這次調整的動作紀錄
@@ -298,8 +293,8 @@ revoke all on public.set_log from anon;
 -- 以呼叫者身分執行（security invoker），資料列權限照常生效。
 -- ============================================================
 
--- 更新動作的計畫並寫入事件（加重、適應完成、退回、手動調整）。
--- p_plan：要更新的計畫欄位（weight、next_weight、sets、rep_lo、rep_hi、step、rep_step、rep_cap、rep_hi_base），沒有的鍵不變。
+-- 更新動作的計畫並寫入事件（加重、調整、適應完成、退回）。
+-- p_plan：要更新的計畫欄位（weight、next_weight、sets、rep_lo、rep_hi），沒有的鍵不變。
 -- p_event：{id, date, kind, before, after, entry_id?, note?}；id 由前端產生，重送不會重複。
 create or replace function public.apply_plan(p_exercise uuid, p_plan jsonb, p_event jsonb default null)
 returns void
@@ -315,11 +310,7 @@ begin
     next_weight = case when p_plan ? 'next_weight' then (p_plan->>'next_weight')::numeric else next_weight end,
     sets        = case when p_plan ? 'sets'        then (p_plan->>'sets')::int            else sets end,
     rep_lo      = case when p_plan ? 'rep_lo'      then (p_plan->>'rep_lo')::int          else rep_lo end,
-    rep_hi      = case when p_plan ? 'rep_hi'      then (p_plan->>'rep_hi')::int          else rep_hi end,
-    step        = case when p_plan ? 'step'        then (p_plan->>'step')::numeric        else step end,
-    rep_step    = case when p_plan ? 'rep_step'    then (p_plan->>'rep_step')::int        else rep_step end,
-    rep_cap     = case when p_plan ? 'rep_cap'     then (p_plan->>'rep_cap')::int         else rep_cap end,
-    rep_hi_base = case when p_plan ? 'rep_hi_base' then (p_plan->>'rep_hi_base')::int     else rep_hi_base end
+    rep_hi      = case when p_plan ? 'rep_hi'      then (p_plan->>'rep_hi')::int          else rep_hi end
   where id = p_exercise and user_id = uid;
   if not found then raise exception '找不到這個動作'; end if;
   if p_event is not null then
@@ -374,11 +365,11 @@ begin
   get diagnostics n = row_count; result := result || jsonb_build_object('categories', n);
 
   insert into exercises (id, user_id, category_id, name, measure, unilateral, bw_factor,
-                         weight, next_weight, sets, rep_lo, rep_hi, step, rep_step, rep_cap, rep_hi_base,
+                         weight, next_weight, sets, rep_lo, rep_hi,
                          active, sort, note, created_at)
   select r.id, uid, r.category_id, r.name, coalesce(r.measure, 'reps'), coalesce(r.unilateral, false),
          coalesce(r.bw_factor, 0), r.weight, r.next_weight, coalesce(r.sets, 3),
-         r.rep_lo, r.rep_hi, r.step, r.rep_step, r.rep_cap, r.rep_hi_base, coalesce(r.active, true), coalesce(r.sort, 0), r.note,
+         r.rep_lo, r.rep_hi, coalesce(r.active, true), coalesce(r.sort, 0), r.note,
          coalesce(r.created_at, now())
   from jsonb_populate_recordset(null::exercises, p_data->'exercises') r;
   get diagnostics n = row_count; result := result || jsonb_build_object('exercises', n);
