@@ -96,4 +96,4 @@
 ## 9. 交給 Claude 分析
 
 - **匯出檔**：設定 → 匯出 JSON，把檔案交給 Claude，開頭的資料說明會告訴它每個欄位的意義。
-- **週報**：對 Claude 說「Fit Log 週報」，它會依 fit-log-weekly-report skill 查詢資料庫，整理這週的訓練、身體組成與飲食。
+- **週報**：每週一早上 07:53 會自動產生上週的週報，出現在 Fit Log 專案的新對話串，並推播通知。想看其他期間時，對 Claude 說「Fit Log 週報」或「這週的週報」，它會依 fit-log-weekly-report skill 查詢資料庫整理。

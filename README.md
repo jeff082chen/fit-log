@@ -16,6 +16,9 @@
 | [資料說明](docs/DATA_GUIDE.md) | LLM、分析工具 | 每張表與欄位的意義、單位、計算方式；附在匯出檔裡 |
 | [飲食紀錄 skill](.claude/skills/fit-log-food/SKILL.md) | Claude | 依照片與文字估算飲食並寫入 |
 | [週報 skill](.claude/skills/fit-log-weekly-report/SKILL.md) | Claude | 查詢資料庫產生每週摘要 |
+| [週報排程](.claude/schedules/fit-log-weekly-report.md) | Claude | 每週一 07:53 自動產生上週週報 |
+
+skill 與排程的正本都在 `.claude/`，和帳號裡的版本保持一致，說明見 [.claude/README.md](.claude/README.md)。
 
 ## 功能
 
