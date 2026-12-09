@@ -128,6 +128,34 @@ describe('適應期', () => {
   })
 })
 
+describe('屬性組合：計量 × 達到上限時 × 單邊', () => {
+  const secs = (l: EntryLog, v: number[]) => (l.sets.forEach((s, i) => ((s.seconds = v[i]), (s.reps = null))), l)
+  it('伏地挺身負重：部分自重改為加重，照常進入適應期與銜接組', () => {
+    const e = ex({ bw_factor: 0.65, weight: 0, step: 2.5 })
+    expect(evaluate(e, [log(e, 'd1', [[0, 12], [0, 12], [0, 12]])], opt)).toMatchObject({ kind: 'increase', plan: { next_weight: 2.5 } })
+    const a = ex({ bw_factor: 0.65, weight: 0, next_weight: 2.5 })
+    expect(prefill(a, [], opt).map((r) => r.kg)).toEqual([0, 2.5, 2.5])
+  })
+  it('負重棒式：計秒＋加重', () => {
+    const e = ex({ measure: 'seconds', weight: 5, rep_lo: 45, rep_hi: 60 })
+    expect(evaluate(e, [secs(log(e, 'd1', [[5, null], [5, null], [5, null]]), [60, 61, 60])], opt)).toMatchObject({ kind: 'increase', plan: { next_weight: 7 } })
+    const a = ex({ measure: 'seconds', weight: 5, next_weight: 7, rep_lo: 45, rep_hi: 60 })
+    expect(evaluate(a, [secs(log(a, 'd1', [[5, null], [7, null], [7, null]]), [60, 50, 44])], opt).kind).toBe('maintain')
+    expect(achievement(a, secs(log(a, 'd1', [[5, null], [7, null], [7, null]]), [60, 50, 44]), opt)).toEqual({ got: 94, max: 120 })
+  })
+  it('單邊計秒＋範圍上移：兩側都到上限', () => {
+    const e = ex({ measure: 'seconds', unilateral: true, progression: 'range', weight: 0, sets: 1, rep_lo: 30, rep_hi: 45, step: 5 })
+    const l = secs(log(e, 'd1', [[0, null, false, 'left'], [0, null, false, 'right']]), [45, 44])
+    expect(evaluate(e, [l], opt).kind).toBe('maintain')
+    expect(evaluate(e, [secs(l, [45, 45])], opt)).toMatchObject({ kind: 'range_up', plan: { rep_lo: 35, rep_hi: 50 } })
+  })
+  it('單邊輔助引體：銜接組與 W′ 判斷兩側分開', () => {
+    const e = ex({ unilateral: true, bw_factor: 1, weight: -30, next_weight: -25, sets: 2, rep_lo: 5, rep_hi: 8, step: 5 })
+    expect(prefill(e, [], opt).map((r) => `${r.side}:${r.kg}`)).toEqual(['left:-30', 'right:-30', 'left:-25', 'right:-25'])
+    expect(evaluate(e, [log(e, 'd1', [[-30, 8, false, 'left'], [-30, 8, false, 'right'], [-25, 5, false, 'left'], [-25, 5, false, 'right']])], opt).kind).toBe('adapted')
+  })
+})
+
 describe('預填與達成度', () => {
   it('適應期預填：第 1 組 W，其餘 W′；次數沿用同重量的上次數值，沒有則取下限', () => {
     const e = ex()
@@ -173,6 +201,19 @@ describe('指標', () => {
     const r = records(e, [log(e, 'd1', [[24, 12], [26, 8]]), log(e, 'd2', [[24, 13], [26, 9], [28, 5]])])
     expect(r.bestByKg).toEqual([{ kg: 24, value: 13, date: 'd2' }, { kg: 26, value: 9, date: 'd2' }, { kg: 28, value: 5, date: 'd2' }])
     expect(r.heaviest).toEqual({ kg: 26, date: 'd2' })
+  })
+  it('個人紀錄：計秒看秒數、有氧看最長時間', () => {
+    const t = ex({ measure: 'seconds', rep_lo: 45 })
+    const l = log(t, 'd1', [[0, null], [5, null]])
+    l.sets[0].seconds = 70
+    l.sets[1].seconds = 50
+    expect(records(t, [l])).toMatchObject({ bestByKg: [{ kg: 0, value: 70 }, { kg: 5, value: 50 }], heaviest: { kg: 5 } })
+    const c = ex({ measure: 'cardio', progression: 'none', rep_lo: null, rep_hi: null })
+    const cl = log(c, 'd2', [[null, null]])
+    cl.sets[0].seconds = 1800
+    expect(records(c, [cl])).toMatchObject({ bestByKg: [], heaviest: null, longest: { seconds: 1800, date: 'd2' } })
+    expect(volume(c, cl)).toBeNull()
+    expect(workingSetCount(cl.sets)).toBe(1)
   })
   it('週的起點是星期一', () => {
     expect(weekStart('2026-12-09')).toBe('2026-12-07')

@@ -36,17 +36,24 @@ export function workingSetCount(sets: WorkSet[]): number {
 }
 
 export interface Records {
-  /** 各重量的最佳次數（或秒數） */
+  /** 各重量的最佳次數（計秒動作為秒數） */
   bestByKg: { kg: number; value: number; date: string }[]
-  /** 最重完成重量：曾在下限以上完成的最大 kg */
+  /** 最重完成重量：曾在下限以上完成的最大 kg（輔助越少越重） */
   heaviest: { kg: number; date: string } | null
+  /** 有氧：最長時間（秒） */
+  longest: { seconds: number; date: string } | null
 }
 
 export function records(ex: Pick<Exercise, 'measure' | 'rep_lo'>, logs: EntryLog[]): Records {
   const best = new Map<number, { value: number; date: string }>()
   let heaviest: Records['heaviest'] = null
+  let longest: Records['longest'] = null
   for (const log of logs) {
     for (const s of log.sets) {
+      if (ex.measure === 'cardio') {
+        if (s.seconds !== null && (!longest || s.seconds > longest.seconds)) longest = { seconds: s.seconds, date: log.date }
+        continue
+      }
       const v = valueOf(s, ex.measure)
       if (s.kind !== 'working' || s.kg === null || v === null) continue
       const cur = best.get(s.kg)
@@ -55,7 +62,7 @@ export function records(ex: Pick<Exercise, 'measure' | 'rep_lo'>, logs: EntryLog
     }
   }
   const bestByKg = [...best].map(([kg, b]) => ({ kg, ...b })).sort((a, b) => a.kg - b.kg)
-  return { bestByKg, heaviest }
+  return { bestByKg, heaviest, longest }
 }
 
 /** ISO 週的星期一（YYYY-MM-DD） */
