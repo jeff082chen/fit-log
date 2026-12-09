@@ -171,6 +171,13 @@ export function updateExercise(store: Store, id: string, patch: Partial<Exercise
   store.dispatch({ kind: 'update', table: 'exercises', id, patch })
 }
 
+/** 只有沒有任何紀錄的動作可以刪除（例如名字建錯）；有紀錄的動作請停用 */
+export function deleteExercise(store: Store, db: DB, id: string): boolean {
+  if ([...db.entry.values()].some((e) => e.exercise_id === id)) return false
+  store.dispatch({ kind: 'delete', table: 'exercises', ids: [id] })
+  return true
+}
+
 export function createCategory(store: Store, db: DB, name: string): string {
   const id = newId()
   const sort = Math.max(0, ...db.categories.map((c) => c.sort)) + 1

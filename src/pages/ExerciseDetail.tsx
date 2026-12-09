@@ -1,7 +1,7 @@
 // 動作詳細：計畫、狀態、重量階梯、個人紀錄、歷史、調整事件、屬性與停用
 
 import { useState } from 'react'
-import { applyVerdict, engineOptions, updateExercise } from '../app/actions'
+import { applyVerdict, deleteExercise, engineOptions, updateExercise } from '../app/actions'
 import { useDB, useStore } from '../app/data'
 import { evaluate, valueOf } from '../domain/engine'
 import { records } from '../domain/metrics'
@@ -135,7 +135,10 @@ export default function ExerciseDetail({ id, onBack }: { id: string; onBack: () 
         ) : (
           <button className="ghost" onClick={() => updateExercise(store, ex.id, { active: true })}>恢復這個動作</button>
         )}
-        <p className="small muted">停用後不會出現在加動作清單與課表帶入，歷史紀錄保留。</p>
+        <p className="small muted">停用後不會出現在加動作清單與課表帶入，歷史紀錄保留；加動作時搜尋名稱可以恢復。</p>
+        {![...db.entry.values()].some((e) => e.exercise_id === ex.id) && (
+          <button className="danger" onClick={() => { if (confirm(`刪除「${ex.name}」？這個動作還沒有任何紀錄。`) && deleteExercise(store, db, ex.id)) { toast(`已刪除 ${ex.name}`); onBack() } }}>刪除這個動作</button>
+        )}
       </details>
     </div>
   )

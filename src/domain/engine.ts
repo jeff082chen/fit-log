@@ -6,7 +6,7 @@
 //   適應期（next_weight = W′）：第 1 組用 W（銜接組，可在設定關閉），其餘用 W′。
 // 判斷只看計畫重量下的「前 S 組」正式組（適應期為前 S − 1 組 W′），之後多做的組不影響判斷。
 //   1. 累積期：S 組都在 W、都達到上限，且最後一組沒有力竭 → 已達標，由使用者填下一步（adjustPlan）。
-//   2. 適應期：計畫的 W′ 組都做了、都達到下限 → 適應完成，所有組改用 W′（組數不足時維持）。
+//   2. 適應期：W′ 的組都達到下限 → 適應完成，所有組改用 W′。
 //   3. 適應期：連續兩次有 W′ 的組低於下限 → 建議退回（需要確認）。沒有做 W′ 組的那次不算。
 //   4. 其他 → 維持。
 
@@ -79,17 +79,14 @@ export const samePlan = (a: Plan | null | undefined, b: Plan): boolean =>
   a.rep_lo === b.rep_lo &&
   a.rep_hi === b.rep_hi
 
-/**
- * 一次適應期紀錄的結果：none＝沒有做 W′ 的組；fail＝有 W′ 的組低於下限；
- * partial＝做了的都達到下限，但組數不足（或單邊只做一側）；ok＝計畫的 W′ 組都做了且都達到下限。
- */
-function adaptResult(ex: Exercise, log: EntryLog, plan: Plan, opt: EngineOptions): 'none' | 'partial' | 'ok' | 'fail' {
+/** 一次適應期紀錄的結果：none＝沒有做 W′ 的組；ok＝都達到下限；fail＝有組低於下限 */
+function adaptResult(ex: Exercise, log: EntryLog, plan: Plan, opt: EngineOptions): 'none' | 'ok' | 'fail' {
   const n = newWeightSets(plan, opt)
   const per = sidesOf(ex.unilateral).map((side) => counted(log.sets, side, plan.next_weight, n))
   if (per.every((ss) => ss.length === 0)) return 'none'
+  if (per.some((ss) => ss.length === 0)) return 'fail' // 單邊只做了一側
   const lo = plan.rep_lo ?? 0
-  if (per.some((ss) => ss.some((s) => (valueOf(s, ex.measure) ?? 0) < lo))) return 'fail'
-  return per.every((ss) => ss.length >= n) ? 'ok' : 'partial'
+  return per.every((ss) => ss.every((s) => (valueOf(s, ex.measure) ?? 0) >= lo)) ? 'ok' : 'fail'
 }
 
 /**

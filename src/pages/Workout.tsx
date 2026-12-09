@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   addEntry, applyVerdict, createCategory, createExercise, deleteSession, deleteSet, endSession, engineOptions, moveEntry, newId,
-  removeEntry, saveSet, today, updateSession,
+  removeEntry, saveSet, today, updateExercise, updateSession,
 } from '../app/actions'
 import { useDB, useStore, type DB } from '../app/data'
 import { routineDays } from '../domain/cycle'
@@ -253,6 +253,7 @@ function AddExercise({ sessionId, onClose }: { sessionId: string; onClose: () =>
 /** 選動作：搜尋、依類別分組（最近常做的在前），找不到時可直接建立 */
 export function ExercisePicker({ title, exclude, onPick, onClose }: { title: string; exclude: Set<string>; onPick: (ex: Exercise) => void; onClose: () => void }) {
   const db = useDB()
+  const store = useStore()
   const [q, setQ] = useState('')
   const [creating, setCreating] = useState<string | null>(null)
   // 最近常做：最近 60 筆紀錄出現的次數
@@ -261,6 +262,8 @@ export function ExercisePicker({ title, exclude, onPick, onClose }: { title: str
   const text = q.trim()
   const matches = db.exercises.filter((e) => e.active && !exclude.has(e.id) && (!text || e.name.includes(text)))
   const exact = db.exercises.some((e) => e.name === text)
+  // 搜尋時也列出停用的動作，點一下恢復並加入（原本的計畫與進度都保留）
+  const inactive = text ? db.exercises.filter((e) => !e.active && !exclude.has(e.id) && e.name.includes(text)) : []
   if (creating !== null) return <CreateExercise name={creating} onCancel={() => setCreating(null)} onCreated={onPick} />
   const groups = db.categories
     .map((c) => ({ c, list: matches.filter((e) => e.category_id === c.id).sort((a, b) => (recent.get(b.id) ?? 0) - (recent.get(a.id) ?? 0)) }))
@@ -276,7 +279,17 @@ export function ExercisePicker({ title, exclude, onPick, onClose }: { title: str
           </div>
         </div>
       ))}
-      {text && !groups.length && <p className="muted small">沒有符合的動作。</p>}
+      {inactive.length > 0 && (
+        <div>
+          <h3>已停用</h3>
+          <div className="chips">
+            {inactive.map((e) => (
+              <button key={e.id} className="chip big" onClick={() => { updateExercise(store, e.id, { active: true }); onPick({ ...e, active: true }) }}>恢復並加入「{e.name}」</button>
+            ))}
+          </div>
+        </div>
+      )}
+      {text && !groups.length && !inactive.length && <p className="muted small">沒有符合的動作。</p>}
       {text && !exact && <button className="ghost" onClick={() => setCreating(text)}>建立「{text}」</button>}
       {!text && <button className="link-btn" onClick={() => setCreating('')}>＋ 建立新動作</button>}
     </Sheet>
