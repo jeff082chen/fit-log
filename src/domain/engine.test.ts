@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { adjustPlan, achievement, evaluate, plannedKg, prefill } from './engine'
 import { estimateValue } from './estimate'
 import { cycleStatuses, pendingCycles, routineDays } from './cycle'
-import { bodyWeightOn, dayCategories, effectiveLoad, records, volume, weekStart, weeklySets, workingSetCount } from './metrics'
+import { bodyWeightOn, dayCategories, daysBetween, lastTrained, effectiveLoad, records, volume, weekStart, weeklySets, workingSetCount } from './metrics'
 import { newExerciseFields } from './presets'
 import { planOf, type EntryLog, type Exercise, type Side, type WorkSet } from './types'
 
@@ -259,6 +259,13 @@ describe('指標', () => {
     expect(records(c, [cl])).toMatchObject({ bestByKg: [], heaviest: null, longest: { seconds: 1800, date: 'd2' } })
     expect(volume(c, cl)).toBeNull()
     expect(workingSetCount(cl.sets)).toBe(1)
+  })
+  it('各部位上次訓練：任何正式組都算，熱身不算，不看未來的紀錄', () => {
+    const a = ex({ id: 'a' }), b = ex({ id: 'b' })
+    const cat = (id: string) => (id === 'a' ? 'push' : 'legs')
+    const logs = [log(a, '2026-12-03', [[24, 12]]), log(a, '2026-12-01', [[24, 12]]), log(b, '2026-12-06', [[10, 10, false, 'both', 'warmup']]), log(b, '2026-12-01', [[10, 10]]), log(a, '2026-12-10', [[24, 12]])]
+    expect(Object.fromEntries(lastTrained(logs, cat, '2026-12-09'))).toEqual({ push: '2026-12-03', legs: '2026-12-01' })
+    expect(daysBetween('2026-12-03', '2026-12-09')).toBe(6)
   })
   it('週的起點是星期一', () => {
     expect(weekStart('2026-12-09')).toBe('2026-12-07')

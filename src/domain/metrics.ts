@@ -100,3 +100,22 @@ export function dayCategories(logs: EntryLog[], categoryOf: (exerciseId: string)
   }
   return out
 }
+
+/**
+ * 各類別（部位）最近一次訓練的日期：以任何正式組為準（只做一半的課表也算），用來判斷休息是否足夠。
+ * asOf 之後的紀錄不算。
+ */
+export function lastTrained(logs: EntryLog[], categoryOf: (exerciseId: string) => string | undefined, asOf: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const log of logs) {
+    if (log.date > asOf || !log.sets.some((s) => s.kind === 'working')) continue
+    const cat = categoryOf(log.entry.exercise_id)
+    if (cat && (out.get(cat) ?? '') < log.date) out.set(cat, log.date)
+  }
+  return out
+}
+
+/** 兩個日期（YYYY-MM-DD）相差幾天 */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000)
+}
