@@ -57,8 +57,10 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(null), err ? 5000 : 2000)
   }, [])
 
+  const lastLoad = useRef(0)
   const reload = useCallback(async () => {
     try {
+      lastLoad.current = Date.now()
       setData(await loadAll())
     } catch (e) {
       show(`讀取失敗：${(e as Error).message}`, true)
@@ -69,6 +71,18 @@ export default function App() {
     if (!session) return
     setLoading(true)
     reload().finally(() => setLoading(false))
+  }, [session?.user.id, reload])
+
+  // 回到前景時重新讀取，讓其他裝置或 Claude 寫入的資料（例如飲食紀錄）自動出現
+  useEffect(() => {
+    if (!session) return
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || busy.current) return
+      if (Date.now() - lastLoad.current < 15_000) return
+      void reload()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
   }, [session?.user.id, reload])
 
   const run = useCallback(

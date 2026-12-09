@@ -38,32 +38,18 @@ async function fetchAll<T>(table: ReadTable): Promise<T[]> {
 
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number(v))
 
-/** 飲食紀錄（資料表尚未建立時回傳空陣列，不影響其他頁面） */
 async function loadFoods(): Promise<FoodLog[]> {
-  try {
-    const rows = await fetchAll<FoodLog>('food_logs')
-    return rows.map((f) => ({
-      ...f,
-      time: f.time ? f.time.slice(0, 5) : null,
-      kcal: Number(f.kcal),
-      ...Object.fromEntries(NUTRIENTS.map((n) => [n.key, numOrNull(f[n.key])])),
-      extra: f.extra && typeof f.extra === 'object' ? f.extra : {},
-    }))
-  } catch (e) {
-    if (/food_logs/.test((e as Error).message)) return []
-    throw e
-  }
+  const rows = await fetchAll<FoodLog>('food_logs')
+  return rows.map((f) => ({
+    ...f,
+    time: f.time ? f.time.slice(0, 5) : null,
+    kcal: Number(f.kcal),
+    ...Object.fromEntries(NUTRIENTS.map((n) => [n.key, numOrNull(f[n.key])])),
+    extra: f.extra && typeof f.extra === 'object' ? f.extra : {},
+  }))
 }
 
-/** 未紀錄餐次（資料表尚未建立時回傳空陣列） */
-async function loadGaps(): Promise<FoodGap[]> {
-  try {
-    return await fetchAll<FoodGap>('food_gaps')
-  } catch (e) {
-    if (/food_gaps/.test((e as Error).message)) return []
-    throw e
-  }
-}
+const loadGaps = () => fetchAll<FoodGap>('food_gaps')
 
 export async function loadAll(): Promise<{ workouts: Workout[]; logs: DailyLog[]; body: BodyMetric[]; foods: FoodLog[]; gaps: FoodGap[]; settings: Settings }> {
   const [workouts, logs, body, foods, gaps, settings] = await Promise.all([
