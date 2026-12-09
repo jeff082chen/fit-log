@@ -313,6 +313,15 @@ describe('Cycle', () => {
     expect([...days.get('d2')!]).toEqual(['opt'])
     expect([...days.get('d3')!].sort()).toEqual(['core', 'opt'])
   })
+  it('不溯及既往：生效日之前只看固定下來的舊規則結果，之後由紀錄推算，兩者合併', () => {
+    const a = ex({ id: 'a' }), c = ex({ id: 'c' })
+    const items = [{ routine_id: 'push', exercise_id: 'a', required: true }, { routine_id: 'core', exercise_id: 'c', required: true }]
+    const logs = [log(a, '2026-12-01', [[24, 12]]), log(c, '2026-12-10', [[0, 20]])]
+    const credits = [{ date: '2026-12-01', routine_id: 'legs' }, { date: '2026-12-10', routine_id: 'push' }]
+    const days = routineDays(logs, items, credits, '2026-12-09')
+    expect([...days.get('2026-12-01')!]).toEqual(['legs'])
+    expect([...days.get('2026-12-10')!].sort()).toEqual(['core', 'push'])
+  })
   it('手動開的新一輪會截斷上一輪', () => {
     const s = cycleStatuses([c1, { id: 'c2', start_date: '2026-11-26', targets: { legs: 5 } }], days)
     expect(s[0]).toMatchObject({ end: '2026-11-25', counts: { push: 1 }, completedOn: null })

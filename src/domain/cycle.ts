@@ -1,8 +1,9 @@
 // Cycle：每一輪是 cycles 的一列（開始日＋目標快照，以課表計）。
 // 某天每個必做動作都至少有一組正式組，就算完成該課表 1 次；同一天同一課表不重複計算，但可以同時完成多個課表。
+// 課表規則不溯及既往：settings.routines_from 之前的日子不由紀錄推算，只看 cycle_credits（遷移時存下的舊規則結果）。
 // 本輪各項都達標後，下一個有紀錄的日子自動開新一輪，目標取當時課表的設定（routines.cycle_target）。
 
-import type { Cycle, EntryLog, Routine, RoutineItem } from './types'
+import type { Cycle, CycleCredit, EntryLog, Routine, RoutineItem } from './types'
 
 export interface CycleStatus {
   cycle: Cycle
@@ -20,11 +21,19 @@ export function routineDone(items: Pick<RoutineItem, 'exercise_id' | 'required'>
   return required.length ? required.every((i) => done.has(i.exercise_id)) : items.some((i) => done.has(i.exercise_id))
 }
 
-/** 每天完成了哪些課表（只列有完成任何課表的日子） */
-export function routineDays(logs: EntryLog[], items: Pick<RoutineItem, 'routine_id' | 'exercise_id' | 'required'>[]): Map<string, Set<string>> {
+/**
+ * 每天完成了哪些課表（只列有完成任何課表的日子）。
+ * from 之前的紀錄不推算（null＝全部推算）；credits 直接計入，與推算結果合併。
+ */
+export function routineDays(
+  logs: EntryLog[],
+  items: Pick<RoutineItem, 'routine_id' | 'exercise_id' | 'required'>[],
+  credits: Pick<CycleCredit, 'date' | 'routine_id'>[] = [],
+  from: string | null = null,
+): Map<string, Set<string>> {
   const doneByDay = new Map<string, Set<string>>()
   for (const log of logs) {
-    if (!log.sets.some((s) => s.kind === 'working')) continue
+    if ((from && log.date < from) || !log.sets.some((s) => s.kind === 'working')) continue
     const set = doneByDay.get(log.date) ?? new Set<string>()
     set.add(log.entry.exercise_id)
     doneByDay.set(log.date, set)
@@ -36,6 +45,7 @@ export function routineDays(logs: EntryLog[], items: Pick<RoutineItem, 'routine_
     const finished = new Set([...byRoutine].filter(([, its]) => routineDone(its, done)).map(([id]) => id))
     if (finished.size) out.set(date, finished)
   }
+  for (const c of credits) out.set(c.date, (out.get(c.date) ?? new Set<string>()).add(c.routine_id))
   return out
 }
 

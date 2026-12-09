@@ -26,6 +26,8 @@ create table if not exists public.settings (
   -- 漸進引擎的全域選項
   failure_blocks_increase boolean not null default true, -- 最後一組力竭的那次不算達標
   bridge_set boolean not null default true,              -- 加重後第一組先用原重量（銜接組）
+  -- 課表規則的生效日：這天以前的日子不由紀錄推算課表完成，只看 cycle_credits（舊規則的結果）
+  routines_from date,
   updated_at timestamptz not null default now()
 );
 
@@ -101,6 +103,21 @@ create table if not exists public.routine_items (
   foreign key (user_id, exercise_id) references public.exercises (user_id, id) on delete cascade
 );
 create index if not exists routine_items_exercise on public.routine_items (exercise_id);
+
+-- 直接計入 Cycle 的課表完成紀錄：遷移時把舊規則（做了該類別任一動作就算）的結果固定存在這裡，
+-- 讓課表規則不溯及既往。也可以用於手動計入某天。
+create table if not exists public.cycle_credits (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  date date not null,
+  routine_id uuid not null,
+  source text not null default 'manual' check (source in ('v1', 'manual')),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, date, routine_id),
+  foreign key (user_id, routine_id) references public.routines (user_id, id) on delete cascade
+);
 
 -- ---------- 一次訓練 ----------
 create table if not exists public.sessions (
@@ -248,7 +265,7 @@ create unique index if not exists food_gaps_user_date_meal on public.food_gaps (
 do $$
 declare t text;
 begin
-  foreach t in array array['settings','categories','exercises','routines','routine_items','sessions','entries','sets',
+  foreach t in array array['settings','categories','exercises','routines','routine_items','cycle_credits','sessions','entries','sets',
                            'progression_events','cycles','body_metrics','food_logs','food_gaps'] loop
     execute format('drop trigger if exists touch_updated_at on public.%I', t);
     execute format('create trigger touch_updated_at before update on public.%I
@@ -354,7 +371,7 @@ end $$;
 
 -- 從 JSON 備份還原：刪除自己的全部資料後寫入備份內容。
 -- p_data 的格式與 App 匯出的 JSON 相同：{settings, categories, exercises, sessions, entries, sets,
---   progression_events, routines, routine_items, cycles, body_metrics, food_logs, food_gaps}；各鍵為該表的列（欄位同名）。
+--   progression_events, routines, routine_items, cycle_credits, cycles, body_metrics, food_logs, food_gaps}；各鍵為該表的列（欄位同名）。
 create or replace function public.restore_backup(p_data jsonb)
 returns jsonb
 language plpgsql
@@ -373,7 +390,7 @@ begin
 
   delete from progression_events where user_id = uid;
   delete from sessions where user_id = uid;      -- 連帶刪除 entries、sets
-  delete from routines where user_id = uid;      -- 連帶刪除 routine_items
+  delete from routines where user_id = uid;      -- 連帶刪除 routine_items、cycle_credits
   delete from exercises where user_id = uid;
   delete from categories where user_id = uid;
   delete from cycles where user_id = uid;
@@ -382,13 +399,14 @@ begin
   if p_data ? 'food_gaps' then delete from food_gaps where user_id = uid; end if;
 
   if p_data ? 'settings' and jsonb_typeof(p_data->'settings') = 'object' then
-    insert into settings (user_id, height_cm, birth_date, nutrition_targets, failure_blocks_increase, bridge_set)
+    insert into settings (user_id, height_cm, birth_date, nutrition_targets, failure_blocks_increase, bridge_set, routines_from)
     select uid, r.height_cm, r.birth_date, coalesce(r.nutrition_targets, '{}'::jsonb),
-           coalesce(r.failure_blocks_increase, true), coalesce(r.bridge_set, true)
+           coalesce(r.failure_blocks_increase, true), coalesce(r.bridge_set, true), r.routines_from
     from jsonb_populate_record(null::settings, p_data->'settings') r
     on conflict (user_id) do update set
       height_cm = excluded.height_cm, birth_date = excluded.birth_date, nutrition_targets = excluded.nutrition_targets,
-      failure_blocks_increase = excluded.failure_blocks_increase, bridge_set = excluded.bridge_set;
+      failure_blocks_increase = excluded.failure_blocks_increase, bridge_set = excluded.bridge_set,
+      routines_from = excluded.routines_from;
   end if;
 
   insert into categories (id, user_id, name, sort)
@@ -417,6 +435,11 @@ begin
          coalesce(r.created_at, now())
   from jsonb_populate_recordset(null::routine_items, coalesce(p_data->'routine_items', '[]')) r;
   get diagnostics n = row_count; result := result || jsonb_build_object('routine_items', n);
+
+  insert into cycle_credits (id, user_id, date, routine_id, source, note, created_at)
+  select r.id, uid, r.date, r.routine_id, coalesce(r.source, 'manual'), r.note, coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::cycle_credits, coalesce(p_data->'cycle_credits', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('cycle_credits', n);
 
   insert into sessions (id, user_id, date, started_at, ended_at, body_weight, note, created_at)
   select r.id, uid, r.date, r.started_at, r.ended_at, r.body_weight, r.note, coalesce(r.created_at, now())

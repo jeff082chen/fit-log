@@ -7,7 +7,7 @@
 export type Row = { id: string | number } & Record<string, unknown>
 
 export const TABLES = [
-  'categories', 'exercises', 'routines', 'routine_items', 'sessions', 'entries', 'sets', 'progression_events', 'cycles',
+  'categories', 'exercises', 'routines', 'routine_items', 'cycle_credits', 'sessions', 'entries', 'sets', 'progression_events', 'cycles',
   'body_metrics', 'food_logs', 'food_gaps',
 ] as const
 export type Table = (typeof TABLES)[number]
@@ -24,7 +24,7 @@ const CHILDREN: Partial<Record<Table, { table: Table; key: string }[]>> = {
   sessions: [{ table: 'entries', key: 'session_id' }],
   entries: [{ table: 'sets', key: 'entry_id' }],
   exercises: [{ table: 'progression_events', key: 'exercise_id' }, { table: 'routine_items', key: 'exercise_id' }],
-  routines: [{ table: 'routine_items', key: 'routine_id' }],
+  routines: [{ table: 'routine_items', key: 'routine_id' }, { table: 'cycle_credits', key: 'routine_id' }],
 }
 
 export type Op =

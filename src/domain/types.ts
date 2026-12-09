@@ -13,6 +13,8 @@ export interface Settings {
   failure_blocks_increase: boolean
   /** 加重後第一組先用原重量 */
   bridge_set: boolean
+  /** 課表規則的生效日；之前的日子只看 cycle_credits */
+  routines_from: string | null
 }
 
 /** 類別（部位）：新增動作時的分組與每週組數的統計單位 */
@@ -30,6 +32,15 @@ export interface Routine {
   /** 下一輪 Cycle 的目標次數；0＝不列入 Cycle */
   cycle_target: number
   active: boolean
+  note: string | null
+}
+
+/** 直接計入 Cycle 的課表完成紀錄（v1＝遷移時存下的舊規則結果；manual＝手動計入） */
+export interface CycleCredit {
+  id: string
+  date: string
+  routine_id: string
+  source: 'v1' | 'manual'
   note: string | null
 }
 

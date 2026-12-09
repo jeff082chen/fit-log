@@ -23,9 +23,11 @@ alter table public.food_gaps add column if not exists updated_at timestamptz not
 -- @@PART2
 
 -- 設定
-insert into public.settings (user_id, height_cm, birth_date, nutrition_targets)
+-- routines_from：課表規則從遷移當天開始生效，之前的日子沿用舊規則的結果（見下方 cycle_credits）
+insert into public.settings (user_id, height_cm, birth_date, nutrition_targets, routines_from)
 select user_id, height_cm, birth_date,
-       case when jsonb_typeof(exercises->'_nutrition_targets') = 'object' then exercises->'_nutrition_targets' else '{}'::jsonb end
+       case when jsonb_typeof(exercises->'_nutrition_targets') = 'object' then exercises->'_nutrition_targets' else '{}'::jsonb end,
+       current_date
 from public.v1_settings;
 
 -- 身體組成
@@ -197,6 +199,13 @@ insert into public.routine_items (user_id, routine_id, exercise_id, position, re
 select x.user_id, x.category_id, x.id, row_number() over (partition by x.category_id order by x.sort, x.name), true
 from public.exercises x
 where x.active;
+
+-- 舊規則的 Cycle 計數固定下來：v1 每日紀錄的每個項目＝當天完成同名課表 1 次（不溯及既往）
+insert into public.cycle_credits (user_id, date, routine_id, source)
+select distinct l.user_id, l.date, mc.id, 'v1'
+from public.daily_logs l
+join m_cat mc on mc.user_id = l.user_id and mc.item = l.item
+where l.item <> '開始新 Cycle';
 
 -- Cycle：每個「開始新 Cycle」標記一輪，目標取目前設定；沒有標記時從第一筆紀錄開始
 insert into public.cycles (user_id, start_date, targets)
