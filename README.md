@@ -1,43 +1,42 @@
 # Fit Log
 
-個人重訓、身體組成與飲食紀錄網頁。手機優先，可加到主畫面當 App 使用。
+個人重訓、身體組成與飲食紀錄。手機優先，可加到主畫面當 App 使用，沒有網路也能記錄。
 
 - 網址：https://jeff082chen.github.io/fit-log/
-- 前端：Vite + React + TypeScript，部署在 GitHub Pages（推送到 `main` 會自動部署）
+- 前端：Vite＋React＋TypeScript，部署在 GitHub Pages（推送到 `main` 自動部署）
 - 資料庫：Supabase（Postgres＋登入＋資料列權限，每個帳號只能讀寫自己的資料）
 
 ## 文件
 
-- [使用說明](docs/USER_GUIDE.md)：給使用者，說明各功能怎麼操作
-- [系統規格書](docs/SPEC.md)：給開發人員，包含資料模型、計算規則、匯出入格式與部署方式
-- [飲食紀錄 skill](.claude/skills/fit-log-food/SKILL.md)：給 Claude 的飲食記錄流程（估算、寫入、修正）
+| 文件 | 對象 | 內容 |
+|---|---|---|
+| [需求](docs/REQUIREMENTS.md) | 所有人 | 使用情境、已確認的規則決定、功能範圍、限制 |
+| [使用說明](docs/USER_GUIDE.md) | 使用者 | 各頁面怎麼操作 |
+| [系統規格書](docs/SPEC.md) | 開發者、Claude | 架構、名詞定義、判斷規則、同步、資料庫、遷移與上線程序 |
+| [資料說明](docs/DATA_GUIDE.md) | LLM、分析工具 | 每張表與欄位的意義、單位、計算方式；附在匯出檔裡 |
+| [飲食紀錄 skill](.claude/skills/fit-log-food/SKILL.md) | Claude | 依照片與文字估算飲食並寫入 |
+| [週報 skill](.claude/skills/fit-log-weekly-report/SKILL.md) | Claude | 查詢資料庫產生每週摘要 |
 
 ## 功能
 
 | 頁面 | 內容 |
 |---|---|
-| 看板 | 目前第幾輪 Cycle、持續天數、訓練／休息天數、各項目完成度與尚未進行的項目；點項目就記一筆，可手動開始新 Cycle |
-| 訓練 | 依類別（腿／推／拉／引體／核心）記錄每組 kg 與次數，自動帶入上次的內容；單邊動作分左右；估算 1RM 與「與上次比」 |
-| 身體 | 日期、體重、體脂率、骨骼肌量；自動算年齡、去脂體重、FFMI、標準化 FFMI 與趨勢圖 |
-| 飲食 | 唯讀：每日熱量與營養素明細、趨勢圖、匯出 Excel。資料由 Claude 依照片與文字判斷後直接寫入資料庫（規範見規格書 3.7） |
-| 資料 | 匯出 Excel（給 AI 分析）／JSON（完整備份）、匯入、身高與出生日期、Cycle 目標、動作清單 |
-
-## 資料規則
-
-- 訓練：kg 一律記實際使用的總重量（兩顆啞鈴＝兩顆加總、槓鈴含槓）；kg 留空＝沿用前一組；引體輔助存成負數（-20＝輔助 20 kg）。
-- 估算 1RM＝max(有效重量 × (1 + 次數/30))；引體的有效重量＝體重＋kg；自重與核心以總次數為進步指標。
-- 漸進目標：每個動作可設定目前重量／目標組數／目標次數。某次每組都用目前重量（±0.5 kg）、都達到目標次數、組數足夠且最後一組沒有力竭 → 「轉換中」；之後最後一組加重、達到目標次數且沒有力竭 → 確認後提升目前重量。
-- Cycle：各項目達到目標次數後，下一筆紀錄自動進入新的一輪；「開始新 Cycle」可手動換輪。
-- 匯出的 Excel 內含「AI 解析說明」頁，開新對話時把檔案交給 AI 即可分析。
+| 今天 | 各部位距上次訓練天數、本輪 Cycle 進度、開始或繼續訓練（可帶入課表）、有氧一鍵記錄 |
+| 訓練中 | 逐組預填、打勾即存；± 調整；力竭與熱身標記；調整計畫附次數估計；結束時顯示摘要與已達標動作 |
+| 進度 | 每週各部位正式組數；各動作狀態與達成度；動作詳細頁（重量階梯、個人紀錄、歷史、計畫變更、屬性、停用） |
+| 身體 | 體重、體脂率、骨骼肌量的新增與修改；FFMI；趨勢圖 |
+| 飲食 | Claude 寫入為主，可修改、刪除、新增；每日目標進度；期間平均與趨勢 |
+| 設定 | 課表（必做／選做、每輪目標）、Cycle、類別、個人資料、飲食目標、進步規則、匯出與還原、同步與帳號 |
 
 ## 開發
 
 ```bash
 npm install
-npm run dev      # 本機開發
-npm test         # 計算邏輯測試
+npm run dev        # 本機開發
+npm run typecheck
+npm test           # 計算邏輯與資料層測試
 npm run build
 ```
 
-資料庫結構在 `supabase/schema.sql`（在 Supabase SQL Editor 執行一次）。
-`src/db.ts` 裡的 Supabase URL 與 publishable key 是設計給前端公開使用的，資料由登入與 RLS 保護。
+資料庫結構在 `supabase/schema.sql`；v1 → v2 遷移與本機測試方式見規格書第 8 節。
+`src/data/supabase.ts` 裡的 Supabase URL 與 publishable key 是設計給前端公開使用的，資料由登入與 RLS 保護。

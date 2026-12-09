@@ -1,4 +1,4 @@
-import { daysBetween } from '../logic'
+import { daysBetween } from '../domain/metrics'
 
 export interface Series {
   name: string
@@ -14,7 +14,7 @@ export interface Series {
 
 export default function LineChart({ series, height = 180 }: { series: Series[]; height?: number }) {
   const all = series.flatMap((s) => s.points)
-  if (all.length < 2) return <p className="muted small">至少要兩筆資料才畫得出趨勢</p>
+  if (new Set(all.map((p) => p.x)).size < 2) return <p className="muted small">至少要兩天的資料才畫得出趨勢</p>
   const W = 340
   const H = height
   const pad = { l: 34, r: 10, t: 20, b: 22 }

@@ -5,14 +5,14 @@ description: 使用者傳來餐點照片或文字（含營養標示、菜單）�
 
 # Fit Log 飲食紀錄
 
-Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-log）的飲食頁是唯讀的。飲食資料由你判斷後直接寫入資料庫，網頁只負責查詢、趨勢與匯出。完整規格見儲存庫 `docs/SPEC.md` 3.7 節；本檔與規格書不一致時，以規格書和 `supabase/schema.sql` 為準。
+Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-log）的飲食資料主要由你判斷後直接寫入資料庫；使用者也可以在 App 的飲食頁修改、刪除或手動新增。App 回到前景時會重新讀取，你寫入的資料會自動出現。欄位定義見儲存庫 `docs/DATA_GUIDE.md`，計算規則見 `docs/SPEC.md` 第 4 節「飲食」；本檔與它們不一致時，以 `supabase/schema.sql` 和規格書為準。
 
 ## 連線
 
 - Supabase 專案 id：`pagfhiqhoxschnzwnbak`。用 Supabase 連接器的 `execute_sql` 讀寫（工具未載入時先用 ToolSearch 載入；沒有連接器時，請使用者連接 Supabase，不要改用其他方式）。
 - 不要索取或使用 service_role／secret key。
-- 這個 skill 只讀寫 `food_logs` 的資料列。要改資料表結構、函式或權限時，先修改儲存庫的 `supabase/schema.sql`，把要執行的 SQL 列給使用者確認後才執行。
-- 管理連線不經過 RLS，`user_id` 必須明確指定。查使用者 id：`select id from auth.users;`（目前只有一個帳號；若有多個，問使用者是哪一個 Email）。
+- 這個 skill 只讀寫 `food_logs` 與 `food_gaps` 的資料列（查詢時可以讀 `body_metrics` 與 `settings`）。要改資料表結構、函式或權限時，先修改儲存庫的 `supabase/schema.sql`，把要執行的 SQL 列給使用者確認後才執行。
+- 管理連線不經過 RLS，`user_id` 必須明確指定。每次對話先查一次 `select id, email from auth.users;`：只有一個帳號時用它的 id；有多個時問使用者是哪一個 Email。下方範例中的 `'<user_id>'` 一律換成查到的 uuid 字面值，不要用子查詢代替。
 
 ## 資料表 `food_logs`
 
@@ -29,6 +29,7 @@ Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-lo
 | `extra` jsonb | 其他營養素，鍵名以單位結尾：`{"cholesterol_mg":150,"trans_fat_g":0.2,"calcium_mg":200}` |
 | `source` | `標示`（包裝營養標示）／`官方`（店家公布資料）／`估算`（依照片與描述） |
 | `note` | 估算依據與主要假設 |
+| `client_id` | App 新增的列才有（離線重送去重用）；你寫入時留空 |
 
 營養素 **null＝不知道**，0 只用於確定不含（例如黑咖啡的脂肪）。所有數值都有 ≥ 0 限制。
 
@@ -38,13 +39,13 @@ Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-lo
 
 ```sql
 insert into public.food_gaps (user_id, date, meal, note)
-values ((select id from auth.users limit 1), '2026-12-07', '午餐', '聚餐，吃很多')
+values ('<user_id>', '2026-12-07', '午餐', '聚餐，吃很多')
 on conflict (user_id, date, coalesce(meal, '')) do nothing
 returning id, date, meal;
 ```
 
 - `meal` 為 `早餐`／`午餐`／`點心`／`晚餐`／`宵夜`，不確定哪一餐時用 null。同一天同一餐只有一筆。
-- 有未紀錄餐次的日子是**不完整**的：網頁與匯出都會把它排除在平均與趨勢之外。分析或回答「這週吃得怎樣」時也要排除，並說明排除了幾天。
+- 有未紀錄餐次的日子是**不完整**的：App 的平均與趨勢會排除這些日子。分析或回答「這週吃得怎樣」時也要排除，並說明排除了幾天。
 - 使用者若能大致描述那一餐（例如「一個雞腿便當」），照一般流程寫入 `food_logs`，不要標記未紀錄。
 - 之後補記了那一餐時，刪除對應的 `food_gaps` 列，並在回覆中說明已移除標記。
 - 寫入品項前，若同一天同一餐已有未紀錄標記，確認使用者是否要補記（補記就移除標記）。
@@ -73,12 +74,11 @@ returning id, date, meal;
 insert into public.food_logs
   (user_id, date, time, meal, item, amount, kcal, protein_g, fat_g, sat_fat_g, carbs_g, sugar_g, fiber_g, sodium_mg, extra, source, note)
 values
-  ((select id from auth.users limit 1), '2026-12-07', '12:30', '午餐', '雞腿便當－白飯', '1 碗（約 200 g）', 366, 6.2, 0.6, 0.2, 82, 0, 1.2, 4, '{}', '估算', '一般便當飯量；白飯每 100 g 約 183 kcal'),
-  ((select id from auth.users limit 1), '2026-12-07', '12:30', '午餐', '滷雞腿', '1 支（去骨約 150 g）', 330, 30, 22, 6.5, 3, 2, 0, 650, '{"cholesterol_mg":150}', '估算', '帶皮滷製')
+  ('<user_id>', '2026-12-07', '12:30', '午餐', '雞腿便當－白飯', '1 碗（約 200 g）', 366, 6.2, 0.6, 0.2, 82, 0, 1.2, 4, '{}', '估算', '一般便當飯量；白飯每 100 g 約 183 kcal'),
+  ('<user_id>', '2026-12-07', '12:30', '午餐', '滷雞腿', '1 支（去骨約 150 g）', 330, 30, 22, 6.5, 3, 2, 0, 650, '{"cholesterol_mg":150}', '估算', '帶皮滷製')
 returning id, item, kcal, protein_g, fat_g, carbs_g;
 ```
 
-（帳號不只一個時，把 `(select id from auth.users limit 1)` 換成查到的 id。）
 
 寫入後查當天合計：
 
@@ -86,7 +86,7 @@ returning id, item, kcal, protein_g, fat_g, carbs_g;
 select count(*) as items, round(sum(kcal)) as kcal, round(sum(protein_g), 1) as protein_g,
        round(sum(fat_g), 1) as fat_g, round(sum(carbs_g), 1) as carbs_g,
        count(*) filter (where protein_g is null or fat_g is null or carbs_g is null) as missing_macro
-from public.food_logs where user_id = (select id from auth.users limit 1) and date = '2026-12-07';
+from public.food_logs where user_id = '<user_id>' and date = '2026-12-07';
 ```
 
 ## 回覆
@@ -95,7 +95,7 @@ from public.food_logs where user_id = (select id from auth.users limit 1) and da
 
 - 寫入的品項：id、名稱、份量、熱量、蛋白質／脂肪／碳水、來源。
 - 當天合計（熱量與三大營養素；`missing_macro` > 0 或這天有未紀錄餐次時，說明合計為下限）。
-- 有設定每日目標時，附上當天進度（例如「蛋白質 85／120 g，還差 35」）。目標存在 `select exercises->'_nutrition_targets' from public.settings;`，鍵為 `kcal` 與營養素欄位名稱；達成規則見 `docs/SPEC.md` 6.11（熱量、脂肪、碳水 ±10% 內；蛋白質、膳食纖維至少；糖、飽和脂肪、鈉為上限）。這是設定，不要修改，除非使用者要求。
+- 有設定每日目標時，附上當天進度（例如「蛋白質 85／120 g，還差 35」）。目標存在 `select nutrition_targets from public.settings;`，鍵為 `kcal` 與營養素欄位名稱，沒有的鍵＝沒設目標；達成規則見 `docs/SPEC.md` 第 4 節「飲食」（熱量、脂肪、碳水 ±10% 內；蛋白質、膳食纖維至少；糖、飽和脂肪、鈉為上限）。這是設定，不要修改，除非使用者要求。
 - 主要假設與不確定處（例如「飯量依照片估計約 200 g；若吃完一整碗大碗，熱量約再加 150 kcal」）。
 
 不用重述整段估算過程，也不用附網頁連結。

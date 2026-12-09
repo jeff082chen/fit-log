@@ -1,63 +1,228 @@
--- fit-log 資料庫結構
--- 在 Supabase 的 SQL Editor 貼上整份並執行一次即可（重複執行也安全）。
+-- Fit Log 資料庫結構（v2）
+-- 全新專案：在 Supabase 的 SQL Editor 貼上整份並執行一次即可。
+-- 從 v1 升級：見 supabase/migrate_v1_to_v2.sql（會在同一個交易內先執行本檔）。
+--
+-- 訓練資料的層級：categories（類別）→ exercises（動作定義）
+--                 sessions（一次訓練）→ entries（該次訓練的一個動作）→ sets（一組）
+-- 主鍵由前端產生 UUID，同一筆寫入重送也不會重複。所有表都有 updated_at。
 
--- 個人設定：身高、出生日期、Cycle 目標、各類別動作清單
+create extension if not exists pgcrypto;
+
+-- ---------- 共用：updated_at 自動更新 ----------
+create or replace function public.touch_updated_at() returns trigger
+language plpgsql as $$
+begin
+  new.updated_at := now();
+  return new;
+end $$;
+
+-- ---------- 個人設定 ----------
 create table if not exists public.settings (
   user_id uuid primary key default auth.uid() references auth.users on delete cascade,
-  height_cm numeric not null default 172,
-  birth_date date not null default '2002-08-02',
-  cycle_targets jsonb not null default '[
-    {"item":"腿","target":2},{"item":"推","target":1},{"item":"拉","target":1},
-    {"item":"背","target":2},{"item":"核心","target":2},{"item":"HIIT","target":1},
-    {"item":"輔助引體","target":3},{"item":"爬山","target":1}]'::jsonb,
-  exercises jsonb not null default '{
-    "腿":["高腳杯深蹲","保加利亞分腿蹲","槓鈴硬舉","槓鈴臀橋","小腿提踵"],
-    "推":["臥推","上斜臥推","仰臥臂屈伸","肩推","側平舉","啞鈴夾胸","伏地挺身"],
-    "拉":["槓鈴划船","仰臥拉舉","俯身飛鳥","二頭彎舉","反握彎舉","腕彎舉","反握腕彎舉"],
-    "引體":["輔助反握引體","輔助肩胛骨引體"],
-    "核心":["捲腹","抬腿","俄羅斯轉體"]}'::jsonb,
+  height_cm numeric check (height_cm > 0),
+  birth_date date,
+  -- 每日飲食目標：{"kcal": 2300, "protein_g": 120, ...}；沒有的鍵＝不設目標
+  nutrition_targets jsonb not null default '{}'::jsonb,
+  -- 漸進引擎的全域選項
+  failure_blocks_increase boolean not null default true, -- 最後一組力竭的那次不算達標
+  bridge_set boolean not null default true,              -- 加重後第一組先用原重量（銜接組）
+  -- 課表規則的生效日：這天以前的日子不由紀錄推算課表完成，只看 cycle_credits（舊規則的結果）
+  routines_from date,
   updated_at timestamptz not null default now()
 );
 
--- 訓練紀錄：一列 = 某天一個動作（單邊動作則是一側）
--- sets: [{"kg": 數字或 null, "reps": 數字}]，kg 為 null 代表沿用前一組
-create table if not exists public.workouts (
-  id bigint generated always as identity primary key,
+-- ---------- 類別（部位）：新增動作時的分組，以及每週各部位組數的統計單位 ----------
+create table if not exists public.categories (
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
-  date date not null,
-  category text not null check (category in ('腿','推','拉','引體','核心')),
-  exercise text not null,
-  side text not null default '雙' check (side in ('雙','左','右')),
-  body_weight numeric,
-  sets jsonb not null default '[]'::jsonb,
-  note text,
-  created_at timestamptz not null default now()
+  name text not null check (length(trim(name)) > 0),
+  sort int not null default 0,
+  updated_at timestamptz not null default now(),
+  unique (user_id, id),
+  unique (user_id, name)
 );
 
--- 每日紀錄：一列 = 某天完成的一個項目；「開始新 Cycle」為換輪標記
-create table if not exists public.daily_logs (
-  id bigint generated always as identity primary key,
+-- ---------- 動作定義 ----------
+-- 有效負重 L = kg + bw_factor × 當天體重；加重判斷只看 kg。
+-- 計畫：weight（目前重量 W）、sets（組數 S）、rep_lo..rep_hi（次數或秒數範圍）。
+-- next_weight 不為 null＝適應期：計畫為第 1 組 W（銜接組）、其餘用 next_weight（W′）。
+-- 達到範圍上限時只產生「已達標」，下一步的重量與範圍由使用者決定；調高重量時進入適應期。
+create table if not exists public.exercises (
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
-  date date not null,
-  item text not null,
-  note text,
-  created_at timestamptz not null default now()
-);
-
--- 身體組成
-create table if not exists public.body_metrics (
-  id bigint generated always as identity primary key,
-  user_id uuid not null default auth.uid() references auth.users on delete cascade,
-  date date not null,
+  category_id uuid not null,
+  name text not null check (length(trim(name)) > 0),
+  measure text not null default 'reps' check (measure in ('reps', 'seconds', 'cardio')),
+  unilateral boolean not null default false,
+  bw_factor numeric not null default 0 check (bw_factor >= 0 and bw_factor <= 1.5),
   weight numeric,
-  body_fat_pct numeric,
-  smm numeric,
-  created_at timestamptz not null default now()
+  next_weight numeric,
+  sets int not null default 3 check (sets between 1 and 20),
+  rep_lo int check (rep_lo > 0),
+  rep_hi int check (rep_hi > 0),
+  active boolean not null default true,
+  sort int not null default 0,
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, id),
+  unique (user_id, name),
+  foreign key (user_id, category_id) references public.categories (user_id, id),
+  check (rep_lo is null or rep_hi is null or rep_lo <= rep_hi),
+  check (next_weight is null or (weight is not null and next_weight > weight))
 );
 
--- 飲食紀錄：一列 = 一餐中的一項食物。由 AI 依照片與描述判斷後直接寫入（app 只讀取）。
--- 營養素單位：克（sodium_mg 為毫克）；null = 不知道（不是 0）。
+-- ---------- 課表：固定的動作組合，也是 Cycle 計數的單位 ----------
+-- 某天每個必做（required）動作都至少有一組正式組，這天就算完成這個課表；沒有必做動作時做了任一個就算。
+-- 完成與否由紀錄推算，訓練時不需要選課表；同一天可以完成多個課表。
+create table if not exists public.routines (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  name text not null check (length(trim(name)) > 0),
+  sort int not null default 0,
+  cycle_target int not null default 0 check (cycle_target >= 0), -- 下一輪 Cycle 的目標次數；0＝不列入 Cycle
+  active boolean not null default true,
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, id),
+  unique (user_id, name)
+);
+
+create table if not exists public.routine_items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  routine_id uuid not null,
+  exercise_id uuid not null,
+  position int not null default 0,
+  required boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (routine_id, exercise_id),
+  foreign key (user_id, routine_id) references public.routines (user_id, id) on delete cascade,
+  foreign key (user_id, exercise_id) references public.exercises (user_id, id) on delete cascade
+);
+create index if not exists routine_items_exercise on public.routine_items (exercise_id);
+
+-- 直接計入 Cycle 的課表完成紀錄：遷移時把舊規則（做了該類別任一動作就算）的結果固定存在這裡，
+-- 讓課表規則不溯及既往。也可以用於手動計入某天。
+create table if not exists public.cycle_credits (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  date date not null,
+  routine_id uuid not null,
+  source text not null default 'manual' check (source in ('v1', 'manual')),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, date, routine_id),
+  foreign key (user_id, routine_id) references public.routines (user_id, id) on delete cascade
+);
+
+-- ---------- 一次訓練 ----------
+create table if not exists public.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  date date not null,
+  started_at timestamptz,
+  ended_at timestamptz,
+  body_weight numeric check (body_weight > 0), -- 當天或之前最近一次的體重快照
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, id)
+);
+create index if not exists sessions_user_date on public.sessions (user_id, date);
+
+-- ---------- 某次訓練中的一個動作 ----------
+-- plan：開始這個動作時的計畫快照
+--   {"weight": 24, "next_weight": 26 或 null, "sets": 3, "rep_lo": 9, "rep_hi": 12}
+create table if not exists public.entries (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  session_id uuid not null,
+  exercise_id uuid not null,
+  position int not null default 0,
+  plan jsonb,
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, id),
+  unique (session_id, exercise_id),
+  foreign key (user_id, session_id) references public.sessions (user_id, id) on delete cascade,
+  foreign key (user_id, exercise_id) references public.exercises (user_id, id)
+);
+create index if not exists entries_exercise on public.entries (exercise_id);
+
+-- ---------- 一組 ----------
+-- 單邊動作在同一組序（idx）下分成 left、right 兩列；雙側動作為 both。
+-- failure 只在最後一組有意義：true＝力竭、false＝沒有力竭、null＝沒有記錄。
+create table if not exists public.sets (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  entry_id uuid not null,
+  idx int not null check (idx >= 1),
+  side text not null default 'both' check (side in ('both', 'left', 'right')),
+  kind text not null default 'working' check (kind in ('warmup', 'working')),
+  kg numeric,
+  reps int check (reps >= 0),
+  seconds numeric check (seconds >= 0),          -- 計秒動作的秒數；有氧的總時間
+  avg_hr int check (avg_hr between 20 and 250),   -- 有氧：平均心率
+  max_hr int check (max_hr between 20 and 250),   -- 有氧：最大心率
+  failure boolean,
+  done_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (entry_id, idx, side),
+  foreign key (user_id, entry_id) references public.entries (user_id, id) on delete cascade
+);
+
+-- ---------- 加重、退回與計畫調整的紀錄 ----------
+create table if not exists public.progression_events (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  exercise_id uuid not null,
+  date date not null,
+  kind text not null check (kind in ('increase', 'adjust', 'adapted', 'revert')),
+  before jsonb not null, -- 調整前的計畫
+  after jsonb not null,  -- 調整後的計畫
+  entry_id uuid references public.entries on delete set null, -- 觸發這次調整的動作紀錄
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (user_id, exercise_id) references public.exercises (user_id, id) on delete cascade
+);
+create index if not exists progression_events_exercise on public.progression_events (exercise_id, date);
+
+-- ---------- Cycle：一列一輪 ----------
+-- targets：該輪目標的快照 {"<routine_id>": 次數, ...}
+create table if not exists public.cycles (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  start_date date not null,
+  targets jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, start_date)
+);
+
+-- ---------- 身體組成 ----------
+create table if not exists public.body_metrics (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  date date not null,
+  weight numeric check (weight > 0),
+  body_fat_pct numeric check (body_fat_pct >= 0 and body_fat_pct < 100),
+  smm numeric check (smm > 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists body_metrics_user_date on public.body_metrics (user_id, date);
+
+-- ---------- 飲食紀錄（由 Claude 的 fit-log-food skill 寫入，App 可編輯）----------
+-- 一列 = 一餐中的一項食物。營養素單位：克（sodium_mg 為毫克）；null = 不知道（不是 0）。
 -- source：標示 = 包裝營養標示；官方 = 店家公布的營養資料；估算 = 依照片與描述估計
+-- client_id：App 新增時由前端產生，讓離線補送不會重複寫入（skill 寫入時為 null）
 create table if not exists public.food_logs (
   id bigint generated always as identity primary key,
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
@@ -77,7 +242,9 @@ create table if not exists public.food_logs (
   extra jsonb not null default '{}'::jsonb,
   source text check (source in ('標示','官方','估算')),
   note text,
-  created_at timestamptz not null default now()
+  client_id uuid unique,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 create index if not exists food_logs_user_date on public.food_logs (user_id, date);
 
@@ -89,219 +256,123 @@ create table if not exists public.food_gaps (
   date date not null,
   meal text check (meal in ('早餐','午餐','晚餐','點心','宵夜')),
   note text,
-  import_batch uuid,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 create unique index if not exists food_gaps_user_date_meal on public.food_gaps (user_id, date, coalesce(meal, ''));
 
--- 匯入批次：每次匯入一個批次，紀錄帶上批次 id，可用來復原某次匯入
-alter table public.workouts add column if not exists import_batch uuid;
-alter table public.daily_logs add column if not exists import_batch uuid;
-alter table public.body_metrics add column if not exists import_batch uuid;
-alter table public.food_logs add column if not exists import_batch uuid;
-
-create table if not exists public.import_batches (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null default auth.uid() references auth.users on delete cascade,
-  created_at timestamptz not null default now(),
-  mode text not null check (mode in ('append', 'replace')),
-  file_name text,
-  counts jsonb not null default '{}'::jsonb,
-  undone_at timestamptz
-);
-
-create index if not exists workouts_user_date on public.workouts (user_id, date);
-create index if not exists import_batches_user on public.import_batches (user_id, created_at desc);
-create index if not exists daily_logs_user_date on public.daily_logs (user_id, date);
-create index if not exists body_metrics_user_date on public.body_metrics (user_id, date);
-
--- 權限：每個人只能讀寫自己的資料
-alter table public.settings enable row level security;
-alter table public.workouts enable row level security;
-alter table public.daily_logs enable row level security;
-alter table public.body_metrics enable row level security;
-alter table public.import_batches enable row level security;
-alter table public.food_logs enable row level security;
-alter table public.food_gaps enable row level security;
-
+-- ---------- updated_at 觸發器與權限 ----------
 do $$
 declare t text;
 begin
-  foreach t in array array['settings','workouts','daily_logs','body_metrics','import_batches','food_logs','food_gaps'] loop
+  foreach t in array array['settings','categories','exercises','routines','routine_items','cycle_credits','sessions','entries','sets',
+                           'progression_events','cycles','body_metrics','food_logs','food_gaps'] loop
+    execute format('drop trigger if exists touch_updated_at on public.%I', t);
+    execute format('create trigger touch_updated_at before update on public.%I
+                    for each row execute function public.touch_updated_at()', t);
+    execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "own rows" on public.%I', t);
     -- (select auth.uid()) 讓每次查詢只計算一次（Supabase 效能建議）
     execute format('create policy "own rows" on public.%I for all to authenticated
                     using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()))', t);
+    execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
   end loop;
 end $$;
+
+-- ============================================================
+-- 給 Claude 與匯出使用的平面資料：一列一組
+-- ============================================================
+-- 有效負重 effective_load = kg + bw_factor × 當次體重（無法計算時為 null）。
+-- at_plan_weight：這組的 kg 等於計畫重量（累積期為 W；適應期為 W′）。
+-- is_bridge：適應期中以原重量 W 完成的正式組（銜接組）。
+-- hit_top：在計畫重量下達到次數（或秒數）範圍上限。
+create or replace view public.set_log with (security_invoker = true) as
+select
+  s.user_id,
+  se.date,
+  se.id as session_id,
+  e.id as entry_id,
+  s.id as set_id,
+  c.name as category,
+  x.name as exercise,
+  x.measure,
+  x.unilateral,
+  x.bw_factor,
+  se.body_weight,
+  (e.plan->>'weight')::numeric as plan_weight,
+  (e.plan->>'next_weight')::numeric as plan_next_weight,
+  (e.plan->>'sets')::int as plan_sets,
+  (e.plan->>'rep_lo')::int as plan_lo,
+  (e.plan->>'rep_hi')::int as plan_hi,
+  s.idx,
+  s.side,
+  s.kind,
+  s.kg,
+  case when s.kg is not null and se.body_weight is not null then s.kg + x.bw_factor * se.body_weight
+       when s.kg is not null and x.bw_factor = 0 then s.kg end as effective_load,
+  s.reps,
+  s.seconds,
+  s.avg_hr,
+  s.max_hr,
+  s.failure,
+  coalesce(s.kind = 'working' and s.kg = coalesce((e.plan->>'next_weight')::numeric, (e.plan->>'weight')::numeric), false)
+    as at_plan_weight,
+  coalesce(s.kind = 'working' and s.kg = (e.plan->>'weight')::numeric and e.plan->>'next_weight' is not null, false)
+    as is_bridge,
+  coalesce(s.kind = 'working'
+    and s.kg = coalesce((e.plan->>'next_weight')::numeric, (e.plan->>'weight')::numeric)
+    and case x.measure when 'seconds' then s.seconds else s.reps end >= (e.plan->>'rep_hi')::numeric, false)
+    as hit_top,
+  s.done_at,
+  e.note as entry_note,
+  se.note as session_note
+from public.sets s
+join public.entries e on e.id = s.entry_id
+join public.sessions se on se.id = e.session_id
+join public.exercises x on x.id = e.exercise_id
+join public.categories c on c.id = x.category_id;
+
+grant select on public.set_log to authenticated;
+revoke all on public.set_log from anon;
 
 -- ============================================================
 -- 交易式操作：每個函式在單一交易內完成，任何一步失敗就整個復原。
 -- 以呼叫者身分執行（security invoker），資料列權限照常生效。
 -- ============================================================
 
--- 匯入（追加或取代）。p_data: { workouts: [...], daily_logs: [...], body_metrics: [...], food_logs?: [...] }
--- p_data 也可含 food_gaps: [...]（未紀錄餐次）。
--- 取代模式：workouts／daily_logs／body_metrics 一律先清空；food_logs、food_gaps 只在 p_data 含有該鍵時才清空
--- （檔案沒有飲食資料時保留現有飲食紀錄，避免用舊備份還原時誤刪）。
--- 追加模式且 p_skip_duplicates 時，略過與現有資料完全相同的紀錄（以「多重集合」比對：
--- 現有 N 筆相同內容時，檔案中的前 N 筆相同內容會被略過，其餘照常匯入）。
-create or replace function public.import_dataset(
-  p_data jsonb,
-  p_mode text default 'append',
-  p_skip_duplicates boolean default true,
-  p_settings jsonb default null,
-  p_file_name text default null
-) returns jsonb
+-- 更新動作的計畫並寫入事件（加重、調整、適應完成、退回）。
+-- p_plan：要更新的計畫欄位（weight、next_weight、sets、rep_lo、rep_hi），沒有的鍵不變。
+-- p_event：{id, date, kind, before, after, entry_id?, note?}；id 由前端產生，重送不會重複。
+create or replace function public.apply_plan(p_exercise uuid, p_plan jsonb, p_event jsonb default null)
+returns void
 language plpgsql
 security invoker
 set search_path = public
 as $$
-declare
-  uid uuid := auth.uid();
-  batch uuid := gen_random_uuid();
-  dedupe boolean := coalesce(p_skip_duplicates, true) and p_mode = 'append';
-  t_w int := coalesce(jsonb_array_length(p_data->'workouts'), 0);
-  t_l int := coalesce(jsonb_array_length(p_data->'daily_logs'), 0);
-  t_b int := coalesce(jsonb_array_length(p_data->'body_metrics'), 0);
-  t_f int := coalesce(jsonb_array_length(p_data->'food_logs'), 0);
-  t_g int := coalesce(jsonb_array_length(p_data->'food_gaps'), 0);
-  n_g int := 0; d_g int := 0;
-  n_w int := 0; n_l int := 0; n_b int := 0; n_f int := 0;
-  d_w int := 0; d_l int := 0; d_b int := 0; d_f int := 0;
-  result jsonb;
+declare uid uuid := auth.uid();
 begin
   if uid is null then raise exception '尚未登入'; end if;
-  if p_mode not in ('append', 'replace') then raise exception '匯入模式必須是 append 或 replace'; end if;
-
-  insert into import_batches (id, user_id, mode, file_name) values (batch, uid, p_mode, p_file_name);
-
-  if p_mode = 'replace' then
-    delete from workouts where user_id = uid;     get diagnostics d_w = row_count;
-    delete from daily_logs where user_id = uid;   get diagnostics d_l = row_count;
-    delete from body_metrics where user_id = uid; get diagnostics d_b = row_count;
-    if p_data ? 'food_logs' then
-      delete from food_logs where user_id = uid; get diagnostics d_f = row_count;
-    end if;
-    if p_data ? 'food_gaps' then
-      delete from food_gaps where user_id = uid; get diagnostics d_g = row_count;
-    end if;
+  update exercises set
+    weight      = case when p_plan ? 'weight'      then (p_plan->>'weight')::numeric      else weight end,
+    next_weight = case when p_plan ? 'next_weight' then (p_plan->>'next_weight')::numeric else next_weight end,
+    sets        = case when p_plan ? 'sets'        then (p_plan->>'sets')::int            else sets end,
+    rep_lo      = case when p_plan ? 'rep_lo'      then (p_plan->>'rep_lo')::int          else rep_lo end,
+    rep_hi      = case when p_plan ? 'rep_hi'      then (p_plan->>'rep_hi')::int          else rep_hi end
+  where id = p_exercise and user_id = uid;
+  if not found then raise exception '找不到這個動作'; end if;
+  if p_event is not null then
+    insert into progression_events (id, user_id, exercise_id, date, kind, before, after, entry_id, note)
+    values ((p_event->>'id')::uuid, uid, p_exercise, (p_event->>'date')::date, p_event->>'kind',
+            p_event->'before', p_event->'after', (p_event->>'entry_id')::uuid, p_event->>'note')
+    on conflict (id) do nothing;
   end if;
+end $$;
 
-  with src as (
-    select ord, (e->>'date')::date as d, e->>'category' as category, e->>'exercise' as exercise,
-           coalesce(nullif(e->>'side', ''), '雙') as side, (e->>'body_weight')::numeric as body_weight,
-           coalesce(e->'sets', '[]'::jsonb) as sets, e->>'note' as note
-    from jsonb_array_elements(coalesce(p_data->'workouts', '[]'::jsonb)) with ordinality as t(e, ord)
-  ), numbered as (
-    select s.*, row_number() over (partition by d, exercise, side, sets order by ord) as rn from src s
-  ), existing as (
-    select w.date as d, w.exercise, w.side, w.sets, count(*) as c
-    from workouts w where dedupe and w.user_id = uid group by 1, 2, 3, 4
-  )
-  insert into workouts (user_id, date, category, exercise, side, body_weight, sets, note, import_batch)
-  select uid, n.d, n.category, n.exercise, n.side, n.body_weight, n.sets, n.note, batch
-  from numbered n
-  left join existing x on x.d = n.d and x.exercise = n.exercise and x.side = n.side and x.sets = n.sets
-  where n.rn > coalesce(x.c, 0)
-  order by n.ord;
-  get diagnostics n_w = row_count;
-
-  with src as (
-    select ord, (e->>'date')::date as d, e->>'item' as item, e->>'note' as note
-    from jsonb_array_elements(coalesce(p_data->'daily_logs', '[]'::jsonb)) with ordinality as t(e, ord)
-  ), numbered as (
-    select s.*, row_number() over (partition by d, item order by ord) as rn from src s
-  ), existing as (
-    select l.date as d, l.item, count(*) as c from daily_logs l where dedupe and l.user_id = uid group by 1, 2
-  )
-  insert into daily_logs (user_id, date, item, note, import_batch)
-  select uid, n.d, n.item, n.note, batch
-  from numbered n left join existing x on x.d = n.d and x.item = n.item
-  where n.rn > coalesce(x.c, 0)
-  order by n.ord;
-  get diagnostics n_l = row_count;
-
-  with src as (
-    select ord, (e->>'date')::date as d, (e->>'weight')::numeric as weight,
-           (e->>'body_fat_pct')::numeric as body_fat_pct, (e->>'smm')::numeric as smm
-    from jsonb_array_elements(coalesce(p_data->'body_metrics', '[]'::jsonb)) with ordinality as t(e, ord)
-  ), numbered as (
-    select s.*, row_number() over (partition by d, weight, body_fat_pct, smm order by ord) as rn from src s
-  ), existing as (
-    select b.date as d, b.weight, b.body_fat_pct, b.smm, count(*) as c
-    from body_metrics b where dedupe and b.user_id = uid group by 1, 2, 3, 4
-  )
-  insert into body_metrics (user_id, date, weight, body_fat_pct, smm, import_batch)
-  select uid, n.d, n.weight, n.body_fat_pct, n.smm, batch
-  from numbered n
-  left join existing x on x.d = n.d and x.weight is not distinct from n.weight
-    and x.body_fat_pct is not distinct from n.body_fat_pct and x.smm is not distinct from n.smm
-  where n.rn > coalesce(x.c, 0)
-  order by n.ord;
-  get diagnostics n_b = row_count;
-
-  -- 飲食：以所有內容欄位比對重複（數值 20 與 20.0 視為相同）
-  with src as (
-    select ord, (e->>'date')::date as d, nullif(e->>'time', '')::time as tm, nullif(e->>'meal', '') as meal,
-           e->>'item' as item, nullif(e->>'amount', '') as amount, (e->>'kcal')::numeric as kcal,
-           (e->>'protein_g')::numeric as protein_g, (e->>'fat_g')::numeric as fat_g, (e->>'sat_fat_g')::numeric as sat_fat_g,
-           (e->>'carbs_g')::numeric as carbs_g, (e->>'sugar_g')::numeric as sugar_g, (e->>'fiber_g')::numeric as fiber_g,
-           (e->>'sodium_mg')::numeric as sodium_mg,
-           case when jsonb_typeof(e->'extra') = 'object' then e->'extra' else '{}'::jsonb end as extra,
-           nullif(e->>'source', '') as source, nullif(e->>'note', '') as note
-    from jsonb_array_elements(coalesce(p_data->'food_logs', '[]'::jsonb)) with ordinality as t(e, ord)
-  ), keyed as (
-    select s.*, jsonb_build_array(d, tm, meal, item, amount, kcal, protein_g, fat_g, sat_fat_g, carbs_g,
-                                  sugar_g, fiber_g, sodium_mg, extra, source, note) as k
-    from src s
-  ), numbered as (
-    select k.*, row_number() over (partition by k order by ord) as rn from keyed k
-  ), existing as (
-    select jsonb_build_array(f.date, f.time, f.meal, f.item, f.amount, f.kcal, f.protein_g, f.fat_g, f.sat_fat_g, f.carbs_g,
-                             f.sugar_g, f.fiber_g, f.sodium_mg, f.extra, f.source, f.note) as k, count(*) as c
-    from food_logs f where dedupe and f.user_id = uid group by 1
-  )
-  insert into food_logs (user_id, date, time, meal, item, amount, kcal, protein_g, fat_g, sat_fat_g, carbs_g,
-                         sugar_g, fiber_g, sodium_mg, extra, source, note, import_batch)
-  select uid, n.d, n.tm, n.meal, n.item, n.amount, n.kcal, n.protein_g, n.fat_g, n.sat_fat_g, n.carbs_g,
-         n.sugar_g, n.fiber_g, n.sodium_mg, n.extra, n.source, n.note, batch
-  from numbered n left join existing x on x.k = n.k
-  where n.rn > coalesce(x.c, 0)
-  order by n.ord;
-  get diagnostics n_f = row_count;
-
-  -- 未紀錄餐次：同一天同一餐只有一筆，已存在（或檔案內重複）就略過
-  insert into food_gaps (user_id, date, meal, note, import_batch)
-  select uid, (e->>'date')::date, nullif(e->>'meal', ''), nullif(e->>'note', ''), batch
-  from jsonb_array_elements(coalesce(p_data->'food_gaps', '[]'::jsonb)) with ordinality as t(e, ord)
-  order by ord
-  on conflict (user_id, date, coalesce(meal, '')) do nothing;
-  get diagnostics n_g = row_count;
-
-  if p_settings is not null then
-    insert into settings (user_id, height_cm, birth_date, cycle_targets, exercises, updated_at)
-    values (uid, (p_settings->>'height_cm')::numeric, (p_settings->>'birth_date')::date,
-            p_settings->'cycle_targets', p_settings->'exercises', now())
-    on conflict (user_id) do update set
-      height_cm = excluded.height_cm, birth_date = excluded.birth_date,
-      cycle_targets = excluded.cycle_targets, exercises = excluded.exercises, updated_at = now();
-  end if;
-
-  result := jsonb_build_object(
-    'batch', batch,
-    'inserted', jsonb_build_object('workouts', n_w, 'daily_logs', n_l, 'body_metrics', n_b, 'food_logs', n_f, 'food_gaps', n_g),
-    'skipped', jsonb_build_object('workouts', t_w - n_w, 'daily_logs', t_l - n_l, 'body_metrics', t_b - n_b, 'food_logs', t_f - n_f, 'food_gaps', t_g - n_g),
-    'deleted', jsonb_build_object('workouts', d_w, 'daily_logs', d_l, 'body_metrics', d_b, 'food_logs', d_f, 'food_gaps', d_g)
-  );
-  update import_batches set counts = result where id = batch;
-  return result;
-end;
-$$;
-
--- 復原某次「追加」匯入：刪除該批次匯入的紀錄（取代匯入無法復原）
-create or replace function public.undo_import(p_batch uuid)
+-- 從 JSON 備份還原：刪除自己的全部資料後寫入備份內容。
+-- p_data 的格式與 App 匯出的 JSON 相同：{settings, categories, exercises, sessions, entries, sets,
+--   progression_events, routines, routine_items, cycle_credits, cycles, body_metrics, food_logs, food_gaps}；各鍵為該表的列（欄位同名）。
+create or replace function public.restore_backup(p_data jsonb)
 returns jsonb
 language plpgsql
 security invoker
@@ -309,58 +380,117 @@ set search_path = public
 as $$
 declare
   uid uuid := auth.uid();
-  b import_batches;
-  n_w int; n_l int; n_b int; n_f int; n_g int;
-begin
-  if uid is null then raise exception '尚未登入'; end if;
-  select * into b from import_batches where id = p_batch and user_id = uid;
-  if not found then raise exception '找不到這次匯入'; end if;
-  if b.undone_at is not null then raise exception '這次匯入已經復原過了'; end if;
-  if b.mode = 'replace' then raise exception '取代匯入無法復原'; end if;
-  delete from workouts where user_id = uid and import_batch = p_batch;     get diagnostics n_w = row_count;
-  delete from daily_logs where user_id = uid and import_batch = p_batch;   get diagnostics n_l = row_count;
-  delete from body_metrics where user_id = uid and import_batch = p_batch; get diagnostics n_b = row_count;
-  delete from food_logs where user_id = uid and import_batch = p_batch;    get diagnostics n_f = row_count;
-  delete from food_gaps where user_id = uid and import_batch = p_batch;    get diagnostics n_g = row_count;
-  update import_batches set undone_at = now() where id = p_batch;
-  return jsonb_build_object('workouts', n_w, 'daily_logs', n_l, 'body_metrics', n_b, 'food_logs', n_f, 'food_gaps', n_g);
-end;
-$$;
-
--- 改名（或合併）：更新所有紀錄中的名稱，並寫入新的設定。p_kind = 'exercise' 或 'item'
-create or replace function public.rename_entity(p_kind text, p_from text, p_to text, p_settings jsonb)
-returns int
-language plpgsql
-security invoker
-set search_path = public
-as $$
-declare
-  uid uuid := auth.uid();
+  result jsonb := '{}'::jsonb;
   n int;
 begin
   if uid is null then raise exception '尚未登入'; end if;
-  if coalesce(trim(p_to), '') = '' then raise exception '新名稱不能是空白'; end if;
-  if p_kind = 'exercise' then
-    update workouts set exercise = p_to where user_id = uid and exercise = p_from;
-  elsif p_kind = 'item' then
-    update daily_logs set item = p_to where user_id = uid and item = p_from;
-  else
-    raise exception 'p_kind 必須是 exercise 或 item';
+  if jsonb_typeof(p_data) <> 'object' or not (p_data ? 'exercises' and p_data ? 'sessions') then
+    raise exception '備份格式不正確';
   end if;
-  get diagnostics n = row_count;
-  insert into settings (user_id, height_cm, birth_date, cycle_targets, exercises, updated_at)
-  values (uid, (p_settings->>'height_cm')::numeric, (p_settings->>'birth_date')::date,
-          p_settings->'cycle_targets', p_settings->'exercises', now())
-  on conflict (user_id) do update set
-    height_cm = excluded.height_cm, birth_date = excluded.birth_date,
-    cycle_targets = excluded.cycle_targets, exercises = excluded.exercises, updated_at = now();
-  return n;
-end;
-$$;
 
-revoke execute on function public.import_dataset(jsonb, text, boolean, jsonb, text) from public, anon;
-revoke execute on function public.undo_import(uuid) from public, anon;
-revoke execute on function public.rename_entity(text, text, text, jsonb) from public, anon;
-grant execute on function public.import_dataset(jsonb, text, boolean, jsonb, text) to authenticated;
-grant execute on function public.undo_import(uuid) to authenticated;
-grant execute on function public.rename_entity(text, text, text, jsonb) to authenticated;
+  delete from progression_events where user_id = uid;
+  delete from sessions where user_id = uid;      -- 連帶刪除 entries、sets
+  delete from routines where user_id = uid;      -- 連帶刪除 routine_items、cycle_credits
+  delete from exercises where user_id = uid;
+  delete from categories where user_id = uid;
+  delete from cycles where user_id = uid;
+  delete from body_metrics where user_id = uid;
+  if p_data ? 'food_logs' then delete from food_logs where user_id = uid; end if;
+  if p_data ? 'food_gaps' then delete from food_gaps where user_id = uid; end if;
+
+  if p_data ? 'settings' and jsonb_typeof(p_data->'settings') = 'object' then
+    insert into settings (user_id, height_cm, birth_date, nutrition_targets, failure_blocks_increase, bridge_set, routines_from)
+    select uid, r.height_cm, r.birth_date, coalesce(r.nutrition_targets, '{}'::jsonb),
+           coalesce(r.failure_blocks_increase, true), coalesce(r.bridge_set, true), r.routines_from
+    from jsonb_populate_record(null::settings, p_data->'settings') r
+    on conflict (user_id) do update set
+      height_cm = excluded.height_cm, birth_date = excluded.birth_date, nutrition_targets = excluded.nutrition_targets,
+      failure_blocks_increase = excluded.failure_blocks_increase, bridge_set = excluded.bridge_set,
+      routines_from = excluded.routines_from;
+  end if;
+
+  insert into categories (id, user_id, name, sort)
+  select r.id, uid, r.name, coalesce(r.sort, 0)
+  from jsonb_populate_recordset(null::categories, coalesce(p_data->'categories', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('categories', n);
+
+  insert into exercises (id, user_id, category_id, name, measure, unilateral, bw_factor,
+                         weight, next_weight, sets, rep_lo, rep_hi,
+                         active, sort, note, created_at)
+  select r.id, uid, r.category_id, r.name, coalesce(r.measure, 'reps'), coalesce(r.unilateral, false),
+         coalesce(r.bw_factor, 0), r.weight, r.next_weight, coalesce(r.sets, 3),
+         r.rep_lo, r.rep_hi, coalesce(r.active, true), coalesce(r.sort, 0), r.note,
+         coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::exercises, p_data->'exercises') r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('exercises', n);
+
+  insert into routines (id, user_id, name, sort, cycle_target, active, note, created_at)
+  select r.id, uid, r.name, coalesce(r.sort, 0), coalesce(r.cycle_target, 0), coalesce(r.active, true), r.note,
+         coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::routines, coalesce(p_data->'routines', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('routines', n);
+
+  insert into routine_items (id, user_id, routine_id, exercise_id, position, required, created_at)
+  select r.id, uid, r.routine_id, r.exercise_id, coalesce(r.position, 0), coalesce(r.required, true),
+         coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::routine_items, coalesce(p_data->'routine_items', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('routine_items', n);
+
+  insert into cycle_credits (id, user_id, date, routine_id, source, note, created_at)
+  select r.id, uid, r.date, r.routine_id, coalesce(r.source, 'manual'), r.note, coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::cycle_credits, coalesce(p_data->'cycle_credits', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('cycle_credits', n);
+
+  insert into sessions (id, user_id, date, started_at, ended_at, body_weight, note, created_at)
+  select r.id, uid, r.date, r.started_at, r.ended_at, r.body_weight, r.note, coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::sessions, p_data->'sessions') r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('sessions', n);
+
+  insert into entries (id, user_id, session_id, exercise_id, position, plan, note, created_at)
+  select r.id, uid, r.session_id, r.exercise_id, coalesce(r.position, 0), r.plan, r.note, coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::entries, coalesce(p_data->'entries', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('entries', n);
+
+  insert into sets (id, user_id, entry_id, idx, side, kind, kg, reps, seconds, avg_hr, max_hr, failure, done_at, created_at)
+  select r.id, uid, r.entry_id, r.idx, coalesce(r.side, 'both'), coalesce(r.kind, 'working'), r.kg, r.reps,
+         r.seconds, r.avg_hr, r.max_hr, r.failure, r.done_at, coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::sets, coalesce(p_data->'sets', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('sets', n);
+
+  insert into progression_events (id, user_id, exercise_id, date, kind, before, after, entry_id, note, created_at)
+  select r.id, uid, r.exercise_id, r.date, r.kind, r.before, r.after, r.entry_id, r.note, coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::progression_events, coalesce(p_data->'progression_events', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('progression_events', n);
+
+  insert into cycles (id, user_id, start_date, targets, created_at)
+  select r.id, uid, r.start_date, coalesce(r.targets, '{}'::jsonb), coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::cycles, coalesce(p_data->'cycles', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('cycles', n);
+
+  insert into body_metrics (id, user_id, date, weight, body_fat_pct, smm, created_at)
+  select coalesce(r.id, gen_random_uuid()), uid, r.date, r.weight, r.body_fat_pct, r.smm, coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::body_metrics, coalesce(p_data->'body_metrics', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('body_metrics', n);
+
+  -- 飲食的 id 由資料庫重新編號
+  insert into food_logs (user_id, date, time, meal, item, amount, kcal, protein_g, fat_g, sat_fat_g, carbs_g,
+                         sugar_g, fiber_g, sodium_mg, extra, source, note, client_id, created_at)
+  select uid, r.date, r.time, r.meal, r.item, r.amount, r.kcal, r.protein_g, r.fat_g, r.sat_fat_g, r.carbs_g,
+         r.sugar_g, r.fiber_g, r.sodium_mg, coalesce(r.extra, '{}'::jsonb), r.source, r.note, r.client_id,
+         coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::food_logs, coalesce(p_data->'food_logs', '[]')) r;
+  get diagnostics n = row_count; result := result || jsonb_build_object('food_logs', n);
+
+  insert into food_gaps (user_id, date, meal, note, created_at)
+  select uid, r.date, r.meal, r.note, coalesce(r.created_at, now())
+  from jsonb_populate_recordset(null::food_gaps, coalesce(p_data->'food_gaps', '[]')) r
+  on conflict do nothing;
+  get diagnostics n = row_count; result := result || jsonb_build_object('food_gaps', n);
+
+  return result;
+end $$;
+
+revoke execute on function public.apply_plan(uuid, jsonb, jsonb) from public, anon;
+revoke execute on function public.restore_backup(jsonb) from public, anon;
+grant execute on function public.apply_plan(uuid, jsonb, jsonb) to authenticated;
+grant execute on function public.restore_backup(jsonb) to authenticated;

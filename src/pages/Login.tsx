@@ -1,0 +1,45 @@
+import { useState } from 'react'
+import { supabase } from '../data/supabase'
+
+// 目前只有一位使用者，不提供註冊（Supabase 也已關閉新帳號註冊）。
+export default function Login() {
+  const [email, setEmail] = useState('')
+  const [pw, setPw] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setMsg(null)
+    const { error } = await supabase.auth.signInWithPassword({ email, password: pw })
+    setBusy(false)
+    if (error) setMsg(translate(error.message))
+  }
+
+  return (
+    <div className="login">
+      <h1>Fit Log</h1>
+      <p className="muted">重訓、身體組成與飲食紀錄</p>
+      <form onSubmit={submit} className="card">
+        <label>
+          Email
+          <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </label>
+        <label>
+          密碼
+          <input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
+        </label>
+        <button className="primary" disabled={busy}>{busy ? '登入中…' : '登入'}</button>
+        {msg && <p className="error">{msg}</p>}
+      </form>
+    </div>
+  )
+}
+
+function translate(m: string): string {
+  if (/Invalid login credentials/i.test(m)) return 'Email 或密碼錯誤'
+  if (/Email not confirmed/i.test(m)) return '這個帳號還沒完成 Email 驗證'
+  if (/fetch|network/i.test(m)) return '無法連線，請確認網路'
+  return m
+}

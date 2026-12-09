@@ -1,148 +1,163 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+// App 外框：登入、建立本機資料層、底部分頁，以及訓練中／動作詳細的全螢幕畫面。
+
+import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { loadAll, supabase } from './db'
-import { DEFAULT_SETTINGS, type BodyMetric, type DailyLog, type FoodGap, type FoodLog, type Settings, type Workout } from './types'
-import Login from './components/Login'
-import Dashboard from './components/Dashboard'
-import Training from './components/Training'
-import Body from './components/Body'
-import Nutrition from './components/Nutrition'
-import DataPage from './components/DataPage'
-
-export interface AppData {
-  workouts: Workout[]
-  logs: DailyLog[]
-  body: BodyMetric[]
-  foods: FoodLog[]
-  /** 未紀錄餐次 */
-  gaps: FoodGap[]
-  settings: Settings
-}
-
-export interface PageProps {
-  data: AppData
-  reload: () => Promise<void>
-  run: (fn: () => Promise<unknown>, okMsg?: string | (() => string)) => Promise<boolean>
-}
+import { ensureCycles, newId, openSession } from './app/actions'
+import { derive, StoreContext, useDB, useStatus, useStore } from './app/data'
+import { idbPersist } from './data/persist'
+import { Store } from './data/store'
+import { supabase, supabaseBackend } from './data/supabase'
+import Body from './pages/Body'
+import ExerciseDetail from './pages/ExerciseDetail'
+import Login from './pages/Login'
+import Nutrition from './pages/Nutrition'
+import Progress from './pages/Progress'
+import Settings from './pages/Settings'
+import Today from './pages/Today'
+import Workout from './pages/Workout'
+import { ToastHost } from './ui/kit'
 
 const TABS = [
-  { id: 'dash', label: '看板', icon: '◎' },
-  { id: 'train', label: '訓練', icon: '🏋' },
+  { id: 'today', label: '今天', icon: '◎' },
+  { id: 'progress', label: '進度', icon: '↗' },
   { id: 'body', label: '身體', icon: '⚖' },
   { id: 'food', label: '飲食', icon: '🍽' },
-  { id: 'data', label: '資料', icon: '⇅' },
+  { id: 'settings', label: '設定', icon: '⚙' },
 ] as const
 type Tab = (typeof TABS)[number]['id']
-
-const EMPTY: AppData = { workouts: [], logs: [], body: [], foods: [], gaps: [], settings: DEFAULT_SETTINGS }
+type Overlay = { kind: 'workout'; id: string } | { kind: 'exercise'; id: string }
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
-  const [data, setData] = useState<AppData>(EMPTY)
-  const [loading, setLoading] = useState(false)
-  const [tab, setTab] = useState<Tab>(() => (localStorageGet('tab') as Tab) || 'dash')
-  const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null)
-
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
     return () => sub.subscription.unsubscribe()
   }, [])
+  if (session === undefined) return <div className="center muted">載入中…</div>
+  if (!session) return <Login />
+  return <Signed key={session.user.id} userId={session.user.id} email={session.user.email ?? ''} />
+}
 
-  const toastTimer = useRef<ReturnType<typeof setTimeout>>()
-  const busy = useRef(false)
-  const show = useCallback((msg: string, err = false) => {
-    setToast({ msg, err })
-    clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(null), err ? 5000 : 2000)
-  }, [])
-
-  const reload = useCallback(async () => {
-    try {
-      setData(await loadAll())
-    } catch (e) {
-      show(`讀取失敗：${(e as Error).message}`, true)
-    }
-  }, [show])
-
+/** 登入後：每個使用者一個 Store；先顯示本機資料，再與伺服器同步 */
+function Signed({ userId, email }: { userId: string; email: string }) {
+  const [store] = useState(() => new Store(supabaseBackend, idbPersist(userId), newId))
+  const [ready, setReady] = useState(store.ready)
   useEffect(() => {
-    if (!session) return
-    setLoading(true)
-    reload().finally(() => setLoading(false))
-  }, [session?.user.id, reload])
-
-  const run = useCallback(
-    async (fn: () => Promise<unknown>, okMsg?: string | (() => string)) => {
-      // 上一個動作還在處理時忽略（避免連點造成重複紀錄）
-      if (busy.current) return false
-      busy.current = true
-      try {
-        await fn()
-        await reload()
-        if (okMsg) show(typeof okMsg === 'function' ? okMsg() : okMsg)
-        return true
-      } catch (e) {
-        await reload() // 部分成功時也要讓畫面和雲端一致
-        show(`失敗：${(e as Error).message}`, true)
-        return false
-      } finally {
-        busy.current = false
-      }
-    },
-    [reload, show],
+    const off = store.subscribe(() => setReady(store.ready))
+    void store.start().finally(() => setReady(store.ready))
+    // 回到前景時同步，讓其他裝置或 Claude 寫入的資料（例如飲食紀錄）出現
+    const onVisible = () => document.visibilityState === 'visible' && void store.sync()
+    const onOnline = () => void store.sync()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onOnline)
+    return () => {
+      off()
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', onOnline)
+    }
+  }, [store])
+  return (
+    <StoreContext.Provider value={store}>
+      {ready ? <Shell email={email} /> : <Loading />}
+      <ToastHost />
+    </StoreContext.Provider>
   )
+}
 
+function Loading() {
+  const status = useStatus()
+  return <div className="center muted">{status.offline ? '沒有網路，也沒有這台裝置上的資料。連上網路後會自動讀取。' : '讀取資料中…'}</div>
+}
+
+function Shell({ email }: { email: string }) {
+  const store = useStore()
+  const db = useDB()
+  const status = useStatus()
+  const [tab, setTab] = useState<Tab>(() => (read('tab') as Tab) || 'today')
+  const [stack, setStack] = useState<Overlay[]>([])
+  const top = stack[stack.length - 1]
+
+  // 與伺服器同步完成後，依紀錄補上新的一輪 Cycle（在本機資料上判斷可能與其他裝置重複）
+  useEffect(() => {
+    if (status.lastSync && !status.pending) ensureCycles(store, derive(store.state))
+  }, [status.lastSync, status.pending, store])
+
+  // 手機的返回手勢關閉最上層的畫面
+  useEffect(() => {
+    const onPop = () => setStack((s) => s.slice(0, -1))
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  const push = (o: Overlay) => {
+    history.pushState({ overlay: stack.length + 1 }, '')
+    setStack((s) => [...s, o])
+    window.scrollTo(0, 0)
+  }
+  const pop = () => history.back()
   const go = (t: Tab) => {
     setTab(t)
-    localStorageSet('tab', t)
+    write('tab', t)
     window.scrollTo(0, 0)
   }
 
-  if (session === undefined) return <div className="center muted">載入中…</div>
-  if (!session) return <Login />
+  const open = openSession(db)
+  let body
+  if (top?.kind === 'workout' && db.session.has(top.id))
+    body = <Workout sessionId={top.id} onClose={pop} onOpenExercise={(id) => push({ kind: 'exercise', id })} />
+  else if (top?.kind === 'exercise' && db.exercise.has(top.id)) body = <ExerciseDetail id={top.id} onBack={pop} onOpenSession={(id) => push({ kind: 'workout', id })} />
+  else if (top) body = <Missing onBack={pop} />
+  else
+    body =
+      tab === 'today' ? <Today onOpenSession={(id) => push({ kind: 'workout', id })} />
+      : tab === 'progress' ? <Progress onOpenExercise={(id) => push({ kind: 'exercise', id })} />
+      : tab === 'body' ? <Body />
+      : tab === 'food' ? <Nutrition />
+      : <Settings email={email} />
 
-  const props: PageProps = { data, reload, run }
   return (
     <div className="app">
-      <main>
-        {loading ? (
-          <div className="center muted">讀取資料中…</div>
-        ) : tab === 'dash' ? (
-          <Dashboard {...props} />
-        ) : tab === 'train' ? (
-          <Training {...props} />
-        ) : tab === 'body' ? (
-          <Body {...props} />
-        ) : tab === 'food' ? (
-          <Nutrition {...props} />
-        ) : (
-          <DataPage {...props} email={session.user.email ?? ''} />
-        )}
-      </main>
-      {toast && <div className={`toast ${toast.err ? 'err' : ''}`}>{toast.msg}</div>}
-      <nav className="tabbar">
-        {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => go(t.id)}>
-            <span className="ic">{t.icon}</span>
-            {t.label}
-          </button>
-        ))}
-      </nav>
+      {(status.offline || status.error) && (
+        <div className={`sync-pill${status.error ? ' err' : ''}`} role="status">
+          {status.error ? '有修改被拒絕（見設定）' : `離線${status.pending ? `・${status.pending} 筆待送` : ''}`}
+        </div>
+      )}
+      <main>{body}</main>
+      {!top && (
+        <nav className="tabbar">
+          {TABS.map((t) => (
+            <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => go(t.id)}>
+              <span className="ic">{t.icon}</span>
+              {t.label}
+              {t.id === 'today' && open && tab !== 'today' && <span className="dot" aria-label="訓練進行中" />}
+            </button>
+          ))}
+        </nav>
+      )}
     </div>
   )
 }
 
-function localStorageGet(k: string): string | null {
+function Missing({ onBack }: { onBack: () => void }) {
+  return (
+    <div className="page">
+      <p className="muted">這筆資料已經不存在（可能在其他裝置刪除了）。</p>
+      <button onClick={onBack}>返回</button>
+    </div>
+  )
+}
+
+function read(k: string): string | null {
   try {
     return localStorage.getItem(`fitlog.${k}`)
   } catch {
     return null
   }
 }
-function localStorageSet(k: string, v: string): void {
+function write(k: string, v: string): void {
   try {
     localStorage.setItem(`fitlog.${k}`, v)
   } catch {
-    /* ignore */
+    /* 無痕模式等情況下忽略 */
   }
 }

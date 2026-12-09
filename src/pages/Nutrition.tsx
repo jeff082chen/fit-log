@@ -1,12 +1,16 @@
-import { useMemo, useState } from 'react'
-import type { PageProps } from '../App'
-import { useToday } from '../hooks'
-import { addDays, avgDays, bodyWeightLookup, daysBetween, fmtDate, foodDays, gapLabel, goalProgress, groupMeals, isComplete, macroPct, rollingKcal, type DayNutrition, type GoalProgress } from '../logic'
-import { NUTRIENTS, type FoodLog, type NutrientKey, type Settings } from '../types'
-import LineChart from './LineChart'
+// 飲食：單日合計與目標進度、餐別明細（可新增、修改、刪除）、期間平均與趨勢
 
-// xlsx 套件較大，只在匯出時才載入
-const io = () => import('../io')
+import { useMemo, useState } from 'react'
+import { deleteFood, saveFood, today as todayStr, type FoodInput } from '../app/actions'
+import { useDB, useStore } from '../app/data'
+import { bodyWeightOn, daysBetween } from '../domain/metrics'
+import {
+  addDays, avgDays, FOOD_SOURCES, foodDays, gapLabel, goalProgress, groupMeals, isComplete, macroPct, MEALS, NUTRIENTS, rollingKcal,
+  type DayNutrition, type FoodLog, type GoalProgress, type Meal, type NutrientKey,
+} from '../domain/nutrition'
+import type { Settings } from '../domain/types'
+import LineChart from '../ui/LineChart'
+import { fmtDate, Sheet, toast } from '../ui/kit'
 
 const RANGES = [
   { label: '7天', days: 7 },
@@ -19,21 +23,23 @@ const COLOR = { kcal: '#2f6fd6', p: '#d6455d', f: '#e8892b', c: '#2a9d6f' }
 
 const r0 = (v: number) => Math.round(v).toLocaleString()
 const r1 = (v: number) => (Math.round(v * 10) / 10).toString()
-const weekday = (d: string) => WEEK[new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))).getUTCDay()]
+const weekday = (d: string) => WEEK[new Date(`${d}T00:00:00Z`).getUTCDay()]
 
-export default function Nutrition({ data }: PageProps) {
-  const today = useToday()
+export default function Nutrition() {
+  const data = useDB()
+  const store = useStore()
+  const today = todayStr()
+  const [editing, setEditing] = useState<FoodLog | 'new' | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const date = picked ?? today
   const pick = (d: string) => setPicked(!d || d === today ? null : d)
   const [range, setRange] = useState(1)
-  const [busy, setBusy] = useState(false)
 
   const days = useMemo(() => foodDays(data.foods, data.gaps), [data.foods, data.gaps])
   // 有餐次未紀錄的日子合計偏低：不列入平均、移動平均與趨勢圖
   const rolling = useMemo(() => rollingKcal(days.filter(isComplete)), [days])
   const dayGaps = data.gaps.filter((x) => x.date === date)
-  const bw = useMemo(() => bodyWeightLookup(data.body), [data.body])
+  const bw = useMemo(() => (d: string) => bodyWeightOn(data.body, d), [data.body])
   const day = days.find((d) => d.date === date)
   const meals = useMemo(() => groupMeals(data.foods.filter((f) => f.date === date)), [data.foods, date])
 
@@ -47,25 +53,16 @@ export default function Nutrition({ data }: PageProps) {
   const ppk = rFull.map((d) => ({ d, w: bw(d.date) })).filter((x) => x.w)
   const avgPpk = ppk.length ? ppk.reduce((a, x) => a + x.d.sum.protein_g / (x.w as number), 0) / ppk.length : null
 
-  const exportFood = async () => {
-    setBusy(true)
-    try {
-      ;(await io()).exportFoodXlsx(data.foods, data.gaps, bw)
-    } catch (e) {
-      alert(`匯出失敗：${(e as Error).message}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   if (!data.foods.length && !data.gaps.length)
     return (
       <div className="page">
         <section className="card">
           <h2>飲食</h2>
           <p className="muted">還沒有飲食紀錄。</p>
-          <p className="muted small">把餐點的照片或文字描述傳給 Claude，它會判斷份量與營養成分後直接寫入；這一頁負責查詢、趨勢與匯出。</p>
+          <p className="muted small">把餐點的照片或文字描述傳給 Claude，它會判斷份量與營養成分後直接寫入；也可以在這裡手動新增。</p>
+          <button className="ghost" onClick={() => setEditing('new')}>＋ 新增一項</button>
         </section>
+        {editing && <FoodEditor food={editing === 'new' ? null : editing} date={date} onClose={() => setEditing(null)} />}
       </div>
     )
 
@@ -102,10 +99,13 @@ export default function Nutrition({ data }: PageProps) {
             <span className="muted small">{r0(g.kcal)} kcal</span>
           </div>
           {g.items.map((f) => (
-            <FoodRow key={f.id} f={f} />
+            <FoodRow key={f.id} f={f} onEdit={() => setEditing(f)} />
           ))}
         </section>
       ))}
+
+      <button className="ghost" onClick={() => setEditing('new')}>＋ 新增一項（{fmtDate(date)}）</button>
+      {editing && <FoodEditor food={editing === 'new' ? null : editing} date={date} onClose={() => setEditing(null)} />}
 
       <section className="card">
         <div className="seg small">
@@ -160,7 +160,7 @@ export default function Nutrition({ data }: PageProps) {
                 {[...rDays].reverse().map((d) => (
                   <tr key={d.date} className={`click ${d.date === date ? 'sel' : ''}`} onClick={() => { pick(d.date); window.scrollTo(0, 0) }}>
                     <td>
-                      {fmtDate(d.date).slice(5)} {weekday(d.date)}
+                      {fmtDate(d.date)} {weekday(d.date)}
                       {!isComplete(d) && <span className="tag gap" title={`${d.gaps.map(gapLabel).join('、')}未紀錄`}>缺</span>}
                     </td>
                     <td>{d.count === 0 ? '—' : `${isComplete(d) ? '' : '≥'}${r0(d.kcal)}`}</td>
@@ -179,13 +179,6 @@ export default function Nutrition({ data }: PageProps) {
         )}
       </section>
 
-      <section className="card">
-        <h2>匯出</h2>
-        <p className="muted small">飲食 {data.foods.length} 筆、未紀錄餐次 {data.gaps.length} 筆。Excel 含「飲食明細」「每日營養」「未紀錄餐次」三頁。</p>
-        <button className="primary full" disabled={busy} onClick={exportFood}>
-          {busy ? '產生中…' : '匯出飲食 Excel'}
-        </button>
-      </section>
     </div>
   )
 }
@@ -238,7 +231,7 @@ function DaySummary({ day, weight, goals }: { day: DayNutrition; weight: number 
           ))}
         </div>
       ) : (
-        <p className="muted small">可在「資料」頁的設定填入每日目標，這裡會顯示進度。</p>
+        <p className="muted small">可在「設定」頁填入每日目標，這裡會顯示進度。</p>
       )}
     </>
   )
@@ -276,7 +269,7 @@ function Goal({ p, why }: { p: GoalProgress; why: string }) {
   )
 }
 
-function FoodRow({ f }: { f: FoodLog }) {
+function FoodRow({ f, onEdit }: { f: FoodLog; onEdit: () => void }) {
   const [open, setOpen] = useState(false)
   const v = (x: number | null, unit = 'g') => (x === null ? '—' : `${r1(x)} ${unit}`)
   return (
@@ -306,6 +299,7 @@ function FoodRow({ f }: { f: FoodLog }) {
             </span>
           ))}
           {f.note && <p className="muted">{f.note}</p>}
+          <button className="link-btn" onClick={(e) => { e.stopPropagation(); onEdit() }}>修改或刪除</button>
         </div>
       )}
     </div>
@@ -322,5 +316,62 @@ function Stat({ label, v, unit, sub, color }: { label: string; v: string; unit?:
       </div>
       {sub && <div className="muted small">{sub}</div>}
     </div>
+  )
+}
+
+const NUM_FIELDS: { key: NutrientKey | 'kcal'; label: string; unit: string }[] = [{ key: 'kcal', label: '熱量', unit: 'kcal' }, ...NUTRIENTS]
+
+/** 新增或修改一項食物；營養素留空＝不知道（不是 0） */
+function FoodEditor({ food, date, onClose }: { food: FoodLog | null; date: string; onClose: () => void }) {
+  const store = useStore()
+  const [v, setV] = useState<FoodInput>(
+    food ?? { date, time: null, meal: null, item: '', amount: null, kcal: 0, protein_g: null, fat_g: null, sat_fat_g: null, carbs_g: null, sugar_g: null, fiber_g: null, sodium_mg: null, source: '估算', note: null },
+  )
+  const set = (patch: Partial<FoodInput>) => setV({ ...v, ...patch })
+  const numText = (x: number | null) => (x === null ? '' : String(x))
+  const parse = (t: string) => (t.trim() === '' || !Number.isFinite(Number(t)) ? null : Number(t))
+  const save = () => {
+    const { id: _id, extra: _extra, ...fields } = v as FoodInput & { id?: unknown }
+    saveFood(store, food ? { ...fields, id: food.id } : fields)
+    toast(food ? '已更新' : '已新增')
+    onClose()
+  }
+  return (
+    <Sheet title={food ? '修改食物' : '新增食物'} onClose={onClose}>
+      <label>品項<input value={v.item} onChange={(e) => set({ item: e.target.value })} /></label>
+      <div className="grid3">
+        <label>日期<input type="date" value={v.date} onChange={(e) => e.target.value && set({ date: e.target.value })} /></label>
+        <label>時間<input type="time" value={v.time ?? ''} onChange={(e) => set({ time: e.target.value || null })} /></label>
+        <label>
+          餐別
+          <select value={v.meal ?? ''} onChange={(e) => set({ meal: (e.target.value || null) as Meal | null })}>
+            <option value="">未指定</option>
+            {MEALS.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </label>
+      </div>
+      <label>份量<input value={v.amount ?? ''} onChange={(e) => set({ amount: e.target.value || null })} /></label>
+      <div className="grid2">
+        {NUM_FIELDS.map((f) => (
+          <label key={f.key}>
+            {f.label}（{f.unit}）
+            <input inputMode="decimal" value={numText(v[f.key] as number | null)} placeholder={f.key === 'kcal' ? '' : '不知道'}
+              onChange={(e) => set({ [f.key]: f.key === 'kcal' ? parse(e.target.value) ?? 0 : parse(e.target.value) } as Partial<FoodInput>)} />
+          </label>
+        ))}
+      </div>
+      <label>
+        來源
+        <select value={v.source ?? ''} onChange={(e) => set({ source: (e.target.value || null) as FoodInput['source'] })}>
+          <option value="">未指定</option>
+          {FOOD_SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+      </label>
+      <label>備註<input value={v.note ?? ''} onChange={(e) => set({ note: e.target.value || null })} /></label>
+      <button className="primary" disabled={!v.item.trim()} onClick={save}>{food ? '儲存' : '新增'}</button>
+      {food && (
+        <button className="danger" onClick={() => { deleteFood(store, food.id); toast('已刪除', () => saveFood(store, { ...food, id: undefined })); onClose() }}>刪除</button>
+      )}
+    </Sheet>
   )
 }
