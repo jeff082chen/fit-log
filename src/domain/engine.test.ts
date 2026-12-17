@@ -989,6 +989,19 @@ describe('滾動訓練頻率', () => {
     expect(frequency(logs, map, '2026-12-17', 7).current.days).toBe(2)
     expect(frequency(logs, map, '2026-12-17', 28).current.sets).toBe(3)
   })
+  it('上月跨年按曆月比較，排除本月與更早的紀錄', () => {
+    const e = ex()
+    const logs = ['2026-10-31', '2026-11-01', '2026-11-30', '2026-12-01', '2026-12-31', '2027-01-01']
+      .map((date) => log(e, date, [[24, 10]]))
+    const { current, previous } = frequency(logs, new Map([[e.id, e]]), '2027-01-01', 'month')
+    expect(current).toMatchObject({ from: '2026-12-01', to: '2026-12-31', span: 31, days: 2, sets: 2 })
+    expect(previous).toMatchObject({ from: '2026-11-01', to: '2026-11-30', span: 30, days: 2, sets: 2 })
+  })
+  it.each([[2027, 28], [2028, 29]])('以 %i 年二月實際日數換算頻率', (year, span) => {
+    const { current, previous } = frequency([], new Map(), `${year}-03-31`, 'month')
+    expect(current).toMatchObject({ from: `${year}-02-01`, to: `${year}-02-${span}`, span })
+    expect(previous.span).toBe(31)
+  })
   it('輪長包含首尾日，未達標或手動中止的輪不納入平均', () => {
     const statuses = cycleStatuses(
       ['01', '04', '05'].map((d) => ({ id: d, start_date: '2026-12-' + d, targets: { r: 1 } })),

@@ -210,3 +210,11 @@ export function goalProgress(day: DayNutrition, goals: Partial<Record<GoalKey, n
   }
   return out
 }
+
+/** 上一完整曆月。until 是本月一日，不計入區間。 */
+export function previousMonth(anchor: string) {
+  const until = anchor.slice(0, 7) + '-01'
+  const end = addDays(until, -1)
+  const start = end.slice(0, 7) + '-01'
+  return { start, end, until, days: daysBetween(start, until) }
+}

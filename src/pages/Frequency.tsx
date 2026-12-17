@@ -3,17 +3,15 @@ import { today } from '../app/actions'
 import { useDB } from '../app/data'
 import { cycleStatuses, routineDays } from '../domain/cycle'
 import { frequency, cycleLengths } from '../domain/frequency'
-import { weekStart } from '../domain/metrics'
-import { addDays } from '../domain/nutrition'
 import { fmtDate, Seg } from '../ui/kit'
 
 export default function Frequency() {
   const db = useDB()
-  const [n, setN] = useState<7 | 14 | 28>(14)
-  const [report, setReport] = useState(false)
-  const end = report ? addDays(weekStart(today()), -1) : today()
+  const [n, setN] = useState<7 | 14 | 28 | 'month'>(14)
+  const report = n === 'month'
   const earliest = db.logs.find((l) => l.sets.some((s) => s.kind === 'working'))?.date
-  const { current: c, previous: p } = frequency(db.logs, db.exercise, end, n)
+  const { current: c, previous: p } = frequency(db.logs, db.exercise, today(), n)
+  const noPrevious = report && (!earliest || earliest > p.to)
   const status = cycleStatuses(
     db.cycles,
     routineDays(
@@ -23,7 +21,7 @@ export default function Frequency() {
       db.settings.routines_from,
     ),
   )
-  const cycles = cycleLengths(status, end)
+  const cycles = cycleLengths(status, c.to)
   const names = new Map(db.categories.map((x) => [x.id, x.name]))
   for (const l of db.logs) {
     const plan = l.entry.plan
@@ -34,7 +32,7 @@ export default function Frequency() {
       <div className="row between">
         <h2>訓練頻率</h2>
         <span className="muted small">
-          {fmtDate(c.from)} – {fmtDate(end)} · {report ? '截至上週日' : '含今天'}
+          {fmtDate(c.from)} – {fmtDate(c.to)} · {report ? '完整曆月' : '含今天'}
         </span>
       </div>
       <Seg
@@ -45,11 +43,9 @@ export default function Frequency() {
           { value: 7, label: '7 天' },
           { value: 14, label: '14 天' },
           { value: 28, label: '28 天' },
+          { value: 'month', label: '上月' },
         ]}
       />
-      <button type="button" className="link-btn freq-range" aria-pressed={report} onClick={() => setReport(!report)}>
-        {report ? '回到今天' : '對照上週週報'}
-      </button>
       <div className="stats three">
         {(
           [
@@ -64,16 +60,22 @@ export default function Frequency() {
               {v}
               <small> 天</small>
             </div>
-            <span className="small muted">前期 {last} 天</span>
+            <span className="small muted">{noPrevious ? '前月無紀錄' : `${report ? '前月' : '前期'} ${last} 天`}</span>
           </div>
         ))}
       </div>
       {(!earliest || earliest > p.from) && (
         <p className="muted small">{earliest ? '最早紀錄 ' + fmtDate(earliest) + '，部分區間歷史不足。' : '尚無正式組紀錄。'}</p>
       )}
+      {report && c.days > 0 && (
+        <p className="muted small">
+          每週平均訓練 {((c.days * 7) / c.span).toFixed(1)} 天，重訓 {((c.sets * 7) / c.span).toFixed(1)} 組。
+          {earliest && earliest <= p.from && `前月為 ${((p.days * 7) / p.span).toFixed(1)} 天、${((p.sets * 7) / p.span).toFixed(1)} 組。`}
+        </p>
+      )}
       <details>
         <summary>
-          重訓 {c.sets} 組 · 平均每週 {((c.sets * 7) / n).toFixed(1)} 組
+          重訓 {c.sets} 組{report ? (noPrevious ? '' : ` · 前月 ${p.sets} 組`) : ` · 平均每週 ${((c.sets * 7) / c.span).toFixed(1)} 組`}
         </summary>
         <table className="tbl">
           <thead>
@@ -94,9 +96,9 @@ export default function Frequency() {
                   <tr key={id}>
                     <td>{name}</td>
                     <td>{row?.days.size ?? 0}</td>
-                    <td>{(((row?.days.size ?? 0) * 7) / n).toFixed(1)}</td>
+                    <td>{(((row?.days.size ?? 0) * 7) / c.span).toFixed(1)}</td>
                     <td>{row?.sets ?? 0}</td>
-                    <td>{p.byCategory.get(id)?.sets ?? 0}</td>
+                    <td>{noPrevious ? '—' : p.byCategory.get(id)?.sets ?? 0}</td>
                   </tr>
                 )
               })}

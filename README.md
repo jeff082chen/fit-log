@@ -15,10 +15,10 @@
 | [系統規格書](docs/SPEC.md) | 開發者、Claude | 架構、名詞定義、判斷規則、同步、資料庫、遷移與上線程序 |
 | [資料說明](docs/DATA_GUIDE.md) | LLM、分析工具 | 每張表與欄位的意義、單位、計算方式；附在匯出檔裡 |
 | [飲食紀錄 skill](.claude/skills/fit-log-food/SKILL.md) | Claude | 依照片與文字估算飲食並寫入 |
-| [週報 skill](.claude/skills/fit-log-weekly-report/SKILL.md) | Claude | 查詢資料庫產生每週摘要 |
-| [週報排程](.claude/schedules/fit-log-weekly-report.md) | ChatGPT | 每週一 07:53 自動產生上一完整週的週報，備份遮蔽個人識別碼 |
+| [月報 skill](.claude/skills/fit-log-monthly-report/SKILL.md) | Claude | 查詢資料庫產生每月摘要 |
+| [月報排程](.claude/schedules/fit-log-monthly-report.md) | ChatGPT | 每月 1 日台北時間 07:53 自動產生上個完整曆月的月報，備份遮蔽個人識別碼 |
 
-正式週報由 ChatGPT 執行。餐點可以在對話中記錄，也能從飲食頁複製辨識指示，貼回草稿再核對。詳見 [.claude/README.md](.claude/README.md)。
+正式月報由 ChatGPT 執行。餐點可以在對話中記錄，也能從飲食頁複製辨識指示，貼回草稿再核對。詳見 [.claude/README.md](.claude/README.md)。
 
 ## 功能
 

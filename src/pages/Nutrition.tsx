@@ -17,6 +17,7 @@ import {
   macroPct,
   MEALS,
   NUTRIENTS,
+  previousMonth,
   rollingKcal,
   type DayNutrition,
   type FoodLog,
@@ -34,6 +35,7 @@ const RANGES = [
   { label: '90天', days: 90 },
   { label: '全部', days: Infinity },
   { label: '上週', days: 7 },
+  { label: '上月', days: null },
 ]
 const WEEK = ['日', '一', '二', '三', '四', '五', '六']
 const COLOR = { kcal: '#2f6fd6', p: '#d6455d', f: '#e8892b', c: '#2a9d6f' }
@@ -62,8 +64,11 @@ export default function Nutrition() {
   const meals = useMemo(() => groupMeals(data.foods.filter((f) => f.date === date)), [data.foods, date])
 
   // 往前 N 個已結束的日曆日；今日只在上方即時追蹤。
-  const span = Number.isFinite(RANGES[range].days) ? RANGES[range].days : days.length ? Math.max(0, daysBetween(days[0].date, today)) : 0
-  const until = RANGES[range].label === '上週' ? weekStart(today) : today
+  const selected = RANGES[range]
+  const month = previousMonth(today)
+  const length = selected.days ?? month.days
+  const span = Number.isFinite(length) ? length : days.length ? Math.max(0, daysBetween(days[0].date, today)) : 0
+  const until = selected.label === '上月' ? month.until : selected.label === '上週' ? weekStart(today) : today
   const inRange = (d: string) => d < until && daysBetween(d, until) <= span
   const rDays = days.filter((d) => inRange(d.date))
   const rFull = rDays.filter((d) => isComplete(d) && d.count)
@@ -287,7 +292,7 @@ export default function Nutrition() {
             {nGap > 0 && <p className="muted small">「缺」＝這天有餐次未紀錄，合計偏低</p>}
           </>
         ) : (
-          <p className="muted">這段期間沒有紀錄</p>
+          <p className="muted">{span > 0 && `${fmtDate(addDays(until, -span))} – ${fmtDate(addDays(until, -1))} · `}這段期間沒有紀錄</p>
         )}
       </section>
     </div>

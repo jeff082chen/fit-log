@@ -1531,8 +1531,3 @@ input[type='date'] {
     padding-inline: 1px;
   }
 }
-.freq-range {
-  display: block;
-  margin: 6px auto 0;
-  font-size: 14px;
-}

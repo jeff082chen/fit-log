@@ -1,12 +1,14 @@
-import { addDays } from './nutrition'
+import { addDays, previousMonth } from './nutrition'
 import { daysBetween, workingSetCount } from './metrics'
 import type { CycleStatus } from './cycle'
 import type { EntryLog, Exercise } from './types'
 
 /** 期間首尾都包含。只要有正式組就計一天，同日多場只算一次。 */
-export function frequency(logs: EntryLog[], exercises: Map<string, Exercise>, end: string, length: 7 | 14 | 28) {
-  const start = addDays(end, 1 - length)
-  const previousStart = addDays(start, -length)
+export function frequency(logs: EntryLog[], exercises: Map<string, Exercise>, anchor: string, length: 7 | 14 | 28 | 'month') {
+  const { start, end } = length === 'month'
+    ? previousMonth(anchor)
+    : { start: addDays(anchor, 1 - length), end: anchor }
+  const previousStart = length === 'month' ? previousMonth(start).start : addDays(start, -length)
   const period = (from: string, to: string) => {
     const dates = new Set<string>(),
       strength = new Set<string>(),
@@ -35,7 +37,7 @@ export function frequency(logs: EntryLog[], exercises: Map<string, Exercise>, en
       row.sets += count
       byCategory.set(id, row)
     }
-    return { from, to, days: dates.size, strength: strength.size, cardio: cardio.size, sets, placeholders, byCategory }
+    return { from, to, span: daysBetween(from, to) + 1, days: dates.size, strength: strength.size, cardio: cardio.size, sets, placeholders, byCategory }
   }
   return { current: period(start, end), previous: period(previousStart, addDays(start, -1)) }
 }

@@ -1,6 +1,6 @@
 # Fit Log 資料說明（給 LLM 與分析工具）
 
-這份說明會附在 App 匯出的 JSON 檔裡（`_guide` 欄位），也是 `fit-log-weekly-report` skill 讀資料的依據。資料庫的正式定義在 `supabase/schema.sql`，名詞定義在 `docs/SPEC.md`；三者不一致時以 schema.sql 為準，並應修正文件。
+這份說明會附在 App 匯出的 JSON 檔裡（`_guide` 欄位），也是 `fit-log-monthly-report` skill 讀資料的依據。資料庫的正式定義在 `supabase/schema.sql`，名詞定義在 `docs/SPEC.md`；三者不一致時以 schema.sql 為準，並應修正文件。
 
 ## 檔案結構
 
