@@ -52,7 +52,8 @@ export default function PlanEditor({ ex, entryId, onDone }: { ex: Exercise; entr
 
   return (
     <div className="plan-editor">
-      <Stepper label="重量" value={v.weight} step={1} onChange={(w) => setV({ ...v, weight: w })} suffix="kg" />
+      {ex.bw_factor > 0 && <span className="small muted">輔助請填負數。從 −60 改為 −55，代表減少 5 kg 輔助。</span>}
+      <Stepper signed={ex.bw_factor > 0} label="重量" value={v.weight} step={1} onChange={(w) => setV({ ...v, weight: w })} suffix="kg" />
       <Stepper integer label="組數" value={v.sets} step={1} min={1} max={20} onChange={(s) => setV({ ...v, sets: s ?? 1 })} />
       <Stepper
         integer

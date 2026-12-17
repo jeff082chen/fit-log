@@ -337,6 +337,7 @@ function ExerciseCard({ entry, ex, first, last, onOpen }: { entry: Entry; ex: Ex
   const selected = list.find((x) => x.key === manage)
   const optional = entry.plan?.routines?.find((r) => r.id === entry.plan?.selected_routine_id)?.optional
   const ach = logged.length ? achievement(ex, { entry, date: '', body_weight: null, sets: logged }, opt) : null
+  const hasBodyWeight = (entry.plan?.bw_factor ?? ex.bw_factor) > 0
   const kgStep = 1
 
   return (
@@ -385,13 +386,14 @@ function ExerciseCard({ entry, ex, first, last, onOpen }: { entry: Entry; ex: Ex
       {editPlan && <PlanEditor ex={ex} entryId={entry.id} onDone={() => setEditPlan(false)} />}
       {prev && (
         <p className="last-performance">
-          上次 {fmtDate(prev.date)}　
+          上次 {fmtDate(prev.date)}{' · '}
           {prev.sets
             .filter((x) => x.kind === 'working')
             .map((x) => SIDE_LABEL[x.side] + (x.kg ?? '—') + '×' + (valueOf(x, ex.measure) ?? '—') + (x.failure ? '!' : ''))
             .join('　')}
         </p>
       )}
+      {hasBodyWeight && <p className="small muted">負數是輔助量 · 0 是徒手 · 正數是額外負重</p>}
       <div className="setrows">
         <div className="set-labels">
           <span>組</span>
@@ -409,7 +411,7 @@ function ExerciseCard({ entry, ex, first, last, onOpen }: { entry: Entry; ex: Ex
                 {s.kind === 'warmup' ? '熱' : s.idx - [...warm].filter((i) => i < s.idx).length}
                 {SIDE_LABEL[s.side]}
               </button>
-              <Stepper compact field="重量 kg" value={s.kg} step={kgStep} onChange={(kg) => change(s0, { kg })} />
+              <Stepper compact signed={hasBodyWeight} field="重量 kg" value={s.kg} step={kgStep} onChange={(kg) => change(s0, { kg })} />
               <Stepper
                 compact
                 integer={ex.measure === 'reps'}
@@ -682,7 +684,7 @@ export function CreateExercise({
             <input type="checkbox" checked={uni} onChange={(e) => setUni(e.target.checked)} />
             單邊（每組分左右記錄，建立後不建議修改）
           </label>
-          <Stepper label={f > 0 ? '起始負重（輔助填負數）' : '起始重量'} value={weight} step={1} onChange={setWeight} suffix="kg" />
+          <Stepper signed={f > 0} label={f > 0 ? '起始負重（輔助填負數）' : '起始重量'} value={weight} step={1} onChange={setWeight} suffix="kg" />
           <p className="small muted">
             組數與範圍先帶入{' '}
             {fmtPlan({ ...newExerciseFields({ measure, bw_factor: f, unilateral: uni, weight }), next_weight: null }, { measure, bw_factor: f })}

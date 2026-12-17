@@ -56,13 +56,14 @@ export function Stepper(props: {
   compact?: boolean
   integer?: boolean
   field?: string
+  signed?: boolean
 }) {
   const { value, onChange, step = 1, min = -Infinity, max = Infinity, label, suffix, allowEmpty, compact } = props
   const [text, setText] = useState<string | null>(null)
   const clamp = (v: number) => Math.min(max, Math.max(min, props.integer ? Math.round(v) : Math.round(v * 100) / 100))
   const commit = () => {
     if (text === null) return
-    const t = text.trim()
+    const t = text.trim().replace(/^[−－]/, '-').replace('．', '.')
     if (t === '' && allowEmpty) onChange(null)
     else if (t !== '' && Number.isFinite(Number(t))) onChange(clamp(Number(t)))
     setText(null)
@@ -75,7 +76,7 @@ export function Stepper(props: {
       </button>
       <input
         aria-label={props.field ?? label}
-        inputMode={props.integer ? 'numeric' : 'decimal'}
+        inputMode={props.signed ? 'text' : props.integer ? 'numeric' : 'decimal'}
         value={text ?? (value === null ? '' : String(value))}
         onFocus={(e) => {
           setText(value === null ? '' : String(value))
