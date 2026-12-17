@@ -15,14 +15,15 @@ import Progress from './pages/Progress'
 import Settings from './pages/Settings'
 import Today from './pages/Today'
 import Workout from './pages/Workout'
+import Icon from './ui/Icon'
 import { ToastHost } from './ui/kit'
 
 const TABS = [
-  { id: 'today', label: '今天', icon: '◎' },
-  { id: 'progress', label: '進度', icon: '↗' },
-  { id: 'body', label: '身體', icon: '⚖' },
-  { id: 'food', label: '飲食', icon: '🍽' },
-  { id: 'settings', label: '設定', icon: '⚙' },
+  { id: 'today', label: '今天' },
+  { id: 'progress', label: '進度' },
+  { id: 'body', label: '身體' },
+  { id: 'food', label: '飲食' },
+  { id: 'settings', label: '設定' },
 ] as const
 type Tab = (typeof TABS)[number]['id']
 type Overlay = { kind: 'workout'; id: string } | { kind: 'exercise'; id: string }
@@ -105,29 +106,48 @@ function Shell({ email }: { email: string }) {
   let body
   if (top?.kind === 'workout' && db.session.has(top.id))
     body = <Workout sessionId={top.id} onClose={pop} onOpenExercise={(id) => push({ kind: 'exercise', id })} />
-  else if (top?.kind === 'exercise' && db.exercise.has(top.id)) body = <ExerciseDetail id={top.id} onBack={pop} onOpenSession={(id) => push({ kind: 'workout', id })} />
+  else if (top?.kind === 'exercise' && db.exercise.has(top.id))
+    body = <ExerciseDetail id={top.id} onBack={pop} onOpenSession={(id) => push({ kind: 'workout', id })} />
   else if (top) body = <Missing onBack={pop} />
   else
     body =
-      tab === 'today' ? <Today onOpenSession={(id) => push({ kind: 'workout', id })} />
-      : tab === 'progress' ? <Progress onOpenExercise={(id) => push({ kind: 'exercise', id })} />
-      : tab === 'body' ? <Body />
-      : tab === 'food' ? <Nutrition />
-      : <Settings email={email} />
+      tab === 'today' ? (
+        <Today onOpenSession={(id) => push({ kind: 'workout', id })} />
+      ) : tab === 'progress' ? (
+        <Progress onOpenExercise={(id) => push({ kind: 'exercise', id })} />
+      ) : tab === 'body' ? (
+        <Body />
+      ) : tab === 'food' ? (
+        <Nutrition />
+      ) : (
+        <Settings email={email} />
+      )
 
   return (
     <div className="app">
-      {(status.offline || status.error) && (
-        <div className={`sync-pill${status.error ? ' err' : ''}`} role="status">
-          {status.error ? '有修改被拒絕（見設定）' : `離線${status.pending ? `・${status.pending} 筆待送` : ''}`}
+      {(status.offline || status.error || status.storageError) && (
+        <div className={`sync-pill${status.storageError || status.error ? ' err' : ''}`} role="status">
+          {status.storageError
+            ? '本機儲存失敗，請連線同步後再離開'
+            : status.error
+              ? '有修改被拒絕（見設定）'
+              : `離線${status.pending ? `・${status.pending} 筆待送` : ''}`}
         </div>
       )}
-      <main>{body}</main>
+      <main>
+        {!top && tab !== 'today' && (
+          <header className="page-head">
+            <h1>{TABS.find((t) => t.id === tab)?.label}</h1>
+            <span className="brand">Fit Log</span>
+          </header>
+        )}
+        {body}
+      </main>
       {!top && (
         <nav className="tabbar">
           {TABS.map((t) => (
-            <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => go(t.id)}>
-              <span className="ic">{t.icon}</span>
+            <button key={t.id} aria-current={tab === t.id ? 'page' : undefined} className={tab === t.id ? 'on' : ''} onClick={() => go(t.id)}>
+              <Icon name={t.id} size={22} />
               {t.label}
               {t.id === 'today' && open && tab !== 'today' && <span className="dot" aria-label="訓練進行中" />}
             </button>

@@ -35,12 +35,19 @@ export function inspectBackup(data: unknown): Record<string, number> {
   if (!data || typeof data !== 'object') throw new Error('不是 JSON 物件')
   const d = data as Record<string, unknown>
   if (d.format !== BACKUP_FORMAT) throw new Error('不是 v2 的匯出檔（改版前的匯出檔無法直接還原）')
+  if (!d.settings || typeof d.settings !== 'object' || Array.isArray(d.settings)) throw new Error('缺少有效設定')
   const counts: Record<string, number> = {}
   for (const t of TABLES) {
     const v = d[t]
-    if (v !== undefined && !Array.isArray(v)) throw new Error(`${t} 不是陣列`)
-    counts[t] = Array.isArray(v) ? v.length : 0
+    if (!Array.isArray(v)) throw new Error(`缺少有效的 ${t} 資料表`)
+    const seen = new Set<string>()
+    for (const row of v) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(`${t} 資料列格式錯誤`)
+      if (t === 'food_logs' || t === 'food_gaps') continue
+      if (typeof row.id !== 'string' || !row.id || seen.has(row.id)) throw new Error(`${t} 缺少或重複識別碼`)
+      seen.add(row.id)
+    }
+    counts[t] = v.length
   }
-  if (!Array.isArray(d.exercises) || !Array.isArray(d.sessions)) throw new Error('缺少 exercises 或 sessions')
   return counts
 }

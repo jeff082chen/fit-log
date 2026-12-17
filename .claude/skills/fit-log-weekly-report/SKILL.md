@@ -22,10 +22,14 @@ Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-lo
 訓練以 `set_log` view 為主（一列一組，已含類別、動作、計畫、有效負重與判斷欄位）。以下 `:uid`、`:from`、`:to` 代入實際值。
 
 ```sql
--- 1. 各類別正式組數與訓練天數（單邊左右算一組；有氧每筆算一組，與 App 的每週組數相同）
-select category, count(distinct (entry_id, idx)) as sets, count(distinct date) as days
-from set_log where user_id = :uid and date between :from and :to and kind = 'working'
-group by category order by sets desc;
+-- 1. 每週重訓組數與訓練日，單側有訓練但沒有完整組時保留日期
+with slots as (
+  select category, date, entry_id, idx, bool_or(side='both') or (bool_or(side='left') and bool_or(side='right')) as complete
+  from set_log where user_id = :uid and date between :from and :to and kind='working' and measure<>'cardio'
+  group by category,date,entry_id,idx
+)
+select category, count(*) filter(where complete) as sets, count(distinct date) as days
+from slots group by category order by sets desc;
 
 -- 2. 各動作本期表現：計畫、在計畫重量下的組、是否每組達上限
 select date, exercise, plan_weight, plan_next_weight, plan_sets, plan_lo, plan_hi,
@@ -62,25 +66,36 @@ select height_cm, nutrition_targets, failure_blocks_increase, bridge_set, routin
 with cur as (
   select start_date, targets from cycles where user_id = :uid order by start_date desc limit 1
 ), st as (select routines_from as since from settings where user_id = :uid),
-done as ( -- 每天做過正式組的動作
-  select distinct date, exercise_id from set_log sl join entries e on e.id = sl.entry_id
-  where sl.user_id = :uid and sl.kind = 'working'
-), days as ( -- routines_from 以後：必做動作都做了（沒有必做時做了任一個）
-  select d.date, r.id as routine_id
-  from (select distinct date from done) d cross join routines r
-  where r.user_id = :uid and d.date >= coalesce((select since from st), '-infinity'::date)
-    and case when exists (select 1 from routine_items i where i.routine_id = r.id and i.required)
-             then not exists (select 1 from routine_items i where i.routine_id = r.id and i.required
-                              and not exists (select 1 from done x where x.date = d.date and x.exercise_id = i.exercise_id))
-             else exists (select 1 from routine_items i join done x on x.exercise_id = i.exercise_id
-                          where i.routine_id = r.id and x.date = d.date) end
-  union -- routines_from 以前：只看 cycle_credits
-  select date, routine_id from cycle_credits
-  where user_id = :uid and date < coalesce((select since from st), 'infinity'::date)
+complete as (
+  select sl.date, sl.entry_id, sl.idx
+  from set_log sl where sl.user_id=:uid and sl.kind='working'
+    and sl.date>=coalesce((select since from st),'-infinity'::date)
+  group by sl.date,sl.entry_id,sl.idx
+  having bool_or(sl.side='both') or (bool_or(sl.side='left') and bool_or(sl.side='right'))
+), done as (
+  select distinct on (c.date,e.exercise_id) c.date, e.exercise_id, e.plan->'routines' as rules
+  from complete c join entries e on e.id=c.entry_id join sessions s on s.id=e.session_id
+  where e.user_id=:uid and s.user_id=:uid
+  order by c.date,e.exercise_id,(e.plan->'routines' is null),s.started_at nulls first
+), active_items as (
+  select i.* from routine_items i join exercises x on x.id=i.exercise_id
+  where i.user_id=:uid and x.user_id=:uid and x.active
+), days as (
+  select d.date, (r->>'id')::uuid as routine_id
+  from done d cross join lateral jsonb_array_elements(d.rules) r
+  where not exists(select from jsonb_array_elements_text(r->'required') q
+    where not exists(select from done x where x.date=d.date and x.exercise_id=q.value::uuid))
+  union
+  select d.date, i.routine_id from done d join active_items i on i.exercise_id=d.exercise_id
+  where d.rules is null and not exists(select from active_items j
+    where j.routine_id=i.routine_id and j.required
+    and not exists(select from done x where x.date=d.date and x.exercise_id=j.exercise_id))
+  union
+  select date, routine_id from cycle_credits where user_id=:uid
 )
 select r.name, (cur.targets->>r.id::text)::int as target,
        (select count(*) from days where days.routine_id = r.id and days.date >= cur.start_date) as done
-from cur join routines r on cur.targets ? r.id::text order by r.sort;
+from cur join routines r on cur.targets ? r.id::text where r.user_id=:uid order by r.sort;
 
 -- 9. 各部位距上次訓練的天數（任何正式組都算）
 select category, max(date) as last_date, current_date - max(date) as days_ago
@@ -90,11 +105,11 @@ group by category order by last_date;
 
 第 9 個查詢的 `current_date` 是資料庫的 UTC 日期，台灣凌晨時要自己換算成台灣的今天。
 
-第 8 個查詢依 `docs/SPEC.md` 第 5 節計算：`routines_from` 以後的日子，課表每個必做動作（`routine_items.required`）當天都有正式組才算完成；之前的日子只看 `cycle_credits`。同一天同一課表只算一次。下一輪由 App 在完成後的下一個有紀錄日子自動建立，所以本輪可能已經全部完成、只是還沒開新的一輪。
+第 8 個查詢依 `docs/SPEC.md` 第 5 節計算：`routines_from` 以後的日子，依當次 `entries.plan.routines` 判定，缺快照時才回查啟用動作。每個必做動作當天都有完整正式組才算完成，單邊要同組左右配對；之前的日子只看 `cycle_credits`。同一天同一課表只算一次。下一輪由 App 在完成後的下一個有紀錄日子自動建立，所以本輪可能已經全部完成、只是還沒開新的一輪。
 
 ## 判讀規則
 
-- **已達標**：累積期（`plan_next_weight` 為 null）計畫重量下至少 S 組（`n_at_plan` ≥ `plan_sets`，單邊為兩倍）、前 S 組都達上限，且最後一組沒有力竭（`failure_blocks_increase` 開啟時）。動作目前計畫仍等於那次的計畫，代表使用者還沒調整。
+- **已達標**：累積期（`plan_next_weight` 為 null）計畫重量下至少 S 組（`n_at_plan` ≥ `plan_sets`，單邊為兩倍且左右組序相符）、前 S 組都達上限，且最後一組沒有力竭（`failure_blocks_increase` 開啟時）。動作目前計畫仍等於那次的計畫，代表使用者還沒調整。額外組不得影響這個判斷，核對逐組值和末組力竭，不能只看 all_top。
 - **適應中**：`plan_next_weight` 不為 null。用原重量 W 做的正式組標為 `is_bridge`（計畫上只有第 1 組；`bridge_set` 關閉時沒有銜接組）。
 - `failure = true` 是使用者主觀判斷的力竭，不是失敗。熱身組（`kind = 'warmup'`）不計入任何統計。
 - 改版前的資料裡，有些日子只記了「做了哪個類別」或有氧而沒有細節，遷移後是一筆 `plan` 為 null、各值為 null 的正式組；它們計入組數與 Cycle，但沒有重量與次數可分析。

@@ -107,8 +107,24 @@ describe('Store', () => {
   it('刪除場次時本機一併刪除動作紀錄與組', () => {
     let st = emptyState()
     st = applyOp(st, { op_id: '1', kind: 'upsert', table: 'sessions', rows: [{ id: 's1' }] })
-    st = applyOp(st, { op_id: '2', kind: 'upsert', table: 'entries', rows: [{ id: 'e1', session_id: 's1' }, { id: 'e2', session_id: 's2' }] })
-    st = applyOp(st, { op_id: '3', kind: 'upsert', table: 'sets', rows: [{ id: 'x1', entry_id: 'e1' }, { id: 'x2', entry_id: 'e2' }] })
+    st = applyOp(st, {
+      op_id: '2',
+      kind: 'upsert',
+      table: 'entries',
+      rows: [
+        { id: 'e1', session_id: 's1' },
+        { id: 'e2', session_id: 's2' },
+      ],
+    })
+    st = applyOp(st, {
+      op_id: '3',
+      kind: 'upsert',
+      table: 'sets',
+      rows: [
+        { id: 'x1', entry_id: 'e1' },
+        { id: 'x2', entry_id: 'e2' },
+      ],
+    })
     st = applyOp(st, { op_id: '4', kind: 'delete', table: 'sessions', ids: ['s1'] })
     expect([...st.tables.entries.keys()]).toEqual(['e2'])
     expect([...st.tables.sets.keys()]).toEqual(['x2'])
@@ -120,5 +136,79 @@ describe('Store', () => {
     st = applyOp(st, { op_id: '2', kind: 'apply_plan', exercise_id: 'x', plan: { next_weight: 26 }, event: { id: 'ev', kind: 'increase' } })
     expect(st.tables.exercises.get('x')).toMatchObject({ weight: 24, next_weight: 26 })
     expect(st.tables.progression_events.has('ev')).toBe(true)
+  })
+})
+
+describe('同步期間的操作', () => {
+  it('讀取期間有組別送達，不讓較舊快照覆蓋', async () => {
+    const b = fakeBackend(),
+      s = new Store(b, memPersist(), newId)
+    await s.start()
+    let release!: (st: DataState) => void
+    vi.spyOn(b, 'fetchAll').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    const old = s.sync()
+    await tick()
+    s.dispatch({ kind: 'upsert', table: 'sets', rows: [{ id: 'x' }] })
+    await s.flush()
+    release(emptyState())
+    await old
+    expect(s.state.tables.sets.has('x')).toBe(true)
+    expect(s.status.pending).toBe(0)
+  })
+  it('登出後晚到的讀取不會把資料寫回本機', async () => {
+    const b = fakeBackend(),
+      p = memPersist(),
+      s = new Store(b, p, newId)
+    await s.start()
+    let release!: (st: DataState) => void
+    vi.spyOn(b, 'fetchAll').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    const old = s.sync()
+    await tick()
+    await s.reset()
+    release(emptyState())
+    await old
+    expect(p.saved()).toBeNull()
+    expect(s.ready).toBe(false)
+  })
+  it('離線重新開啟後整批補送，遭拒時不保留半筆訓練', async () => {
+    const b = fakeBackend(),
+      p = memPersist()
+    const sendGroup = vi.fn(async (_ops: Op[]) => {
+      throw new SendError('offline', 'network')
+    })
+    const backend = Object.assign(b, { sendGroup })
+    const s = new Store(backend, p, newId)
+    await s.start()
+    s.dispatch({ kind: 'upsert', table: 'sessions', rows: [{ id: 's' }] }, { kind: 'upsert', table: 'entries', rows: [{ id: 'e' }] })
+    await s.flush()
+    expect(p.saved()?.queue[0].batchSize).toBe(2)
+    sendGroup.mockRejectedValueOnce(new SendError('rejected', 'rejected'))
+    const s2 = new Store(backend, p, newId)
+    await s2.start()
+    expect(sendGroup.mock.calls[1][0]).toHaveLength(2)
+    expect(s2.state.tables.sessions.size + s2.state.tables.entries.size).toBe(0)
+    expect(s2.status.pending).toBe(0)
+    await s.reset()
+  })
+  it('本機空間不足會顯示警告，恢復後清除', async () => {
+    const p = memPersist(),
+      s = new Store(fakeBackend(), p, newId)
+    vi.spyOn(p, 'save').mockRejectedValueOnce(new Error('quota'))
+    await s.start()
+    await tick()
+    expect(s.status.storageError).toBe(true)
+    await s.sync()
+    await tick()
+    expect(s.status.storageError).toBe(false)
   })
 })

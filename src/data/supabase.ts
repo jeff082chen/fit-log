@@ -34,7 +34,13 @@ async function fetchTable(table: Table): Promise<Row[]> {
   const out: Row[] = []
   const page = 1000
   for (let from = 0; ; from += page) {
-    const { data } = await check(supabase.from(table).select('*').order('id').range(from, from + page - 1))
+    const { data } = await check(
+      supabase
+        .from(table)
+        .select('*')
+        .order('id')
+        .range(from, from + page - 1),
+    )
     out.push(...((data ?? []) as Row[]))
     if (!data || data.length < page) break
   }
@@ -69,6 +75,10 @@ export const supabaseBackend: Backend = {
       for (const r of lists[i]) state.tables[t].set(r.id, r)
     })
     return state
+  },
+
+  async sendGroup(ops: Op[]) {
+    await check(supabase.rpc('commit_workout_ops', { p_ops: ops }))
   },
 
   async send(op: Op): Promise<void> {

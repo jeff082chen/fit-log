@@ -17,11 +17,7 @@ export interface EngineOptions {
   bridge_set: boolean
 }
 
-export type Verdict =
-  | { kind: 'achieved' }
-  | { kind: 'adapted'; plan: Plan }
-  | { kind: 'revert'; plan: Plan }
-  | { kind: 'maintain' }
+export type Verdict = { kind: 'achieved' } | { kind: 'adapted'; plan: Plan } | { kind: 'revert'; plan: Plan } | { kind: 'maintain' }
 
 /** 這個動作是否參與判斷（有氧不判斷） */
 export const progresses = (ex: Pick<Exercise, 'measure' | 'rep_hi'>): boolean => ex.measure !== 'cardio' && ex.rep_hi !== null
@@ -72,19 +68,15 @@ function counted(sets: WorkSet[], side: Side, kg: number | null, limit: number):
 }
 
 export const samePlan = (a: Plan | null | undefined, b: Plan): boolean =>
-  !!a &&
-  a.weight === b.weight &&
-  a.next_weight === b.next_weight &&
-  a.sets === b.sets &&
-  a.rep_lo === b.rep_lo &&
-  a.rep_hi === b.rep_hi
+  !!a && a.weight === b.weight && a.next_weight === b.next_weight && a.sets === b.sets && a.rep_lo === b.rep_lo && a.rep_hi === b.rep_hi
 
 /** 一次適應期紀錄的結果：none＝沒有做 W′ 的組（單邊只做一側也算）；ok＝都達到下限；fail＝有組低於下限 */
 function adaptResult(ex: Exercise, log: EntryLog, plan: Plan, opt: EngineOptions): 'none' | 'ok' | 'fail' {
-  const n = newWeightSets(plan, opt)
+  const n = newWeightSets(plan, { bridge_set: log.entry.plan?.bridge_set ?? opt.bridge_set })
   const per = sidesOf(ex.unilateral).map((side) => counted(log.sets, side, plan.next_weight, n))
   if (per.every((ss) => ss.length === 0)) return 'none'
   if (per.some((ss) => ss.length === 0)) return 'none' // 單邊只做了一側：不算完成，也不累積退回
+  if (ex.unilateral && (per[0].length !== per[1].length || per[0].some((s, i) => s.idx !== per[1][i].idx))) return 'none'
   const lo = plan.rep_lo ?? 0
   return per.every((ss) => ss.every((s) => (valueOf(s, ex.measure) ?? 0) >= lo)) ? 'ok' : 'fail'
 }
@@ -95,12 +87,18 @@ function adaptResult(ex: Exercise, log: EntryLog, plan: Plan, opt: EngineOptions
  * 只有當最後一筆的計畫快照與動作目前的計畫相同時才判斷，所以同一筆紀錄重複判斷不會連續加重。
  */
 export function evaluate(ex: Exercise, history: EntryLog[], opt: EngineOptions): Verdict {
+  history = history.filter((h) => h.sets.some((s) => s.kind === 'working'))
   const last = history.at(-1)
   const plan = planOf(ex)
   if (!last || !progresses(ex) || !samePlan(last.entry.plan, plan)) return { kind: 'maintain' }
 
+  if (last.entry.plan?.unilateral !== undefined && last.entry.plan.unilateral !== ex.unilateral) return { kind: 'maintain' }
   if (plan.next_weight === null) {
     const hi = plan.rep_hi!
+    if (ex.unilateral) {
+      const right = counted(last.sets, 'right', plan.weight, plan.sets)
+      if (counted(last.sets, 'left', plan.weight, plan.sets).some((s, i) => s.idx !== right[i]?.idx)) return { kind: 'maintain' }
+    }
     const ok = sidesOf(ex.unilateral).every((side) => {
       const ss = counted(last.sets, side, plan.weight, plan.sets)
       if (ss.length < plan.sets) return false
@@ -116,7 +114,7 @@ export function evaluate(ex: Exercise, history: EntryLog[], opt: EngineOptions):
     // 往前找上一次「有做 W′ 組」的同計畫紀錄
     for (let i = history.length - 2; i >= 0; i--) {
       const h = history[i]
-      if (!samePlan(h.entry.plan, plan)) break
+      if (!samePlan(h.entry.plan, plan) || (h.entry.plan?.unilateral ?? ex.unilateral) !== ex.unilateral) break
       const prev = adaptResult(ex, h, plan, opt)
       if (prev === 'none') continue
       if (prev === 'fail') return { kind: 'revert', plan: { ...plan, next_weight: null } }
@@ -153,7 +151,8 @@ export function prefill(ex: Exercise, history: EntryLog[], opt: Pick<EngineOptio
       let value: number | null = null
       for (const h of last) {
         const same = h.sets.filter((s) => s.kind === 'working' && s.side === side && s.kg === kg)
-        const hit = same.find((s) => s.idx === idx) ?? same.at(-1)
+        const warm = new Set(h.sets.filter((s) => s.kind === 'warmup' && s.side === side).map((s) => s.idx))
+        const hit = same.find((s) => s.idx - [...warm].filter((i) => i < s.idx).length === idx) ?? same.at(-1)
         if (hit) {
           value = valueOf(hit, ex.measure)
           break
@@ -169,14 +168,40 @@ export function prefill(ex: Exercise, history: EntryLog[], opt: Pick<EngineOptio
  * 達成度：計畫重量下前 S 組（適應期為 W′ 的組）的 min(值, 上限) 總和 ÷（組數 × 上限 × 側數）。
  * 沒有計畫快照或上限時回傳 null。
  */
-export function achievement(ex: Pick<Exercise, 'unilateral' | 'measure'>, log: EntryLog, opt: Pick<EngineOptions, 'bridge_set'>): { got: number; max: number } | null {
+export function achievement(
+  ex: Pick<Exercise, 'unilateral' | 'measure'>,
+  log: EntryLog,
+  opt: Pick<EngineOptions, 'bridge_set'>,
+): { got: number; max: number } | null {
   const plan = log.entry.plan
   if (!plan || plan.rep_hi === null) return null
   const kg = plan.next_weight ?? plan.weight
-  const n = plan.next_weight === null ? plan.sets : newWeightSets(plan, opt)
+  const n = plan.next_weight === null ? plan.sets : newWeightSets(plan, { bridge_set: plan.bridge_set ?? opt.bridge_set })
   const hi = plan.rep_hi
   let got = 0
-  const sides = sidesOf(ex.unilateral)
+  const sides = sidesOf(plan.unilateral ?? ex.unilateral)
   for (const side of sides) for (const s of counted(log.sets, side, kg, n)) got += Math.min(valueOf(s, ex.measure) ?? 0, hi)
   return { got, max: n * hi * sides.length }
+}
+
+/** 目標次數比例與加重決定是不同的資訊，舊計畫不沿用到新目標。 */
+export function progressNote(ex: Exercise, logs: EntryLog[], opt: EngineOptions): string {
+  const last = logs.findLast((l) => l.sets.some((s) => s.kind === 'working'))
+  if (!progresses(ex)) return ''
+  if (!last) return '尚無正式組'
+  if (!samePlan(last.entry.plan, ex) || (last.entry.plan?.unilateral ?? ex.unilateral) !== ex.unilateral) return '新計畫尚未記錄'
+  const verdict = evaluate(ex, logs, opt)
+  if (verdict.kind === 'achieved') return '已達標'
+  if (verdict.kind === 'revert') return '建議退回'
+  if (verdict.kind === 'adapted') return '新重量達下限'
+  const adapting = ex.next_weight !== null
+  const n = adapting ? newWeightSets(ex, { bridge_set: last.entry.plan?.bridge_set ?? opt.bridge_set }) : ex.sets
+  const groups = sidesOf(ex.unilateral).map((side) => counted(last.sets, side, targetWeight(ex), n))
+  if (ex.unilateral && (groups[0].length !== groups[1].length || groups[0].some((s, i) => s.idx !== groups[1][i].idx)))
+    return '左右組數或組序不符'
+  if (adapting) return groups[0].length ? '新重量未達下限' : '待試新重量'
+  if (groups[0].length < n) return '計畫重量 ' + groups[0].length + '/' + n + ' 組'
+  const gap = groups.flat().reduce((sum, s) => sum + Math.max(0, ex.rep_hi! - (valueOf(s, ex.measure) ?? 0)), 0)
+  if (gap) return '距上限差 ' + gap + (ex.measure === 'seconds' ? ' 秒' : ' 下') + (ex.unilateral ? '（雙側合計）' : '')
+  return '末組力竭，維持'
 }

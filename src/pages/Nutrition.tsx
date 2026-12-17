@@ -5,8 +5,23 @@ import { deleteFood, saveFood, today as todayStr, type FoodInput } from '../app/
 import { useDB, useStore } from '../app/data'
 import { bodyWeightOn, daysBetween } from '../domain/metrics'
 import {
-  addDays, avgDays, FOOD_SOURCES, foodDays, gapLabel, goalProgress, groupMeals, isComplete, macroPct, MEALS, NUTRIENTS, rollingKcal,
-  type DayNutrition, type FoodLog, type GoalProgress, type Meal, type NutrientKey,
+  addDays,
+  avgDays,
+  FOOD_SOURCES,
+  foodDays,
+  gapLabel,
+  goalProgress,
+  groupMeals,
+  isComplete,
+  macroPct,
+  MEALS,
+  NUTRIENTS,
+  rollingKcal,
+  type DayNutrition,
+  type FoodLog,
+  type GoalProgress,
+  type Meal,
+  type NutrientKey,
 } from '../domain/nutrition'
 import type { Settings } from '../domain/types'
 import LineChart from '../ui/LineChart'
@@ -37,7 +52,7 @@ export default function Nutrition() {
 
   const days = useMemo(() => foodDays(data.foods, data.gaps), [data.foods, data.gaps])
   // 有餐次未紀錄的日子合計偏低：不列入平均、移動平均與趨勢圖
-  const rolling = useMemo(() => rollingKcal(days.filter(isComplete)), [days])
+  const rolling = useMemo(() => rollingKcal(days.filter((d) => isComplete(d) && d.date < today)), [days, today])
   const dayGaps = data.gaps.filter((x) => x.date === date)
   const bw = useMemo(() => (d: string) => bodyWeightOn(data.body, d), [data.body])
   const day = days.find((d) => d.date === date)
@@ -45,8 +60,8 @@ export default function Nutrition() {
 
   const inRange = (d: string) => d <= today && daysBetween(d, today) < RANGES[range].days
   const rDays = days.filter((d) => inRange(d.date))
-  const rFull = rDays.filter(isComplete)
-  const nGap = rDays.length - rFull.length
+  const rFull = rDays.filter((d) => isComplete(d) && d.date < today)
+  const nGap = rDays.filter((d) => !isComplete(d)).length
   const avg = avgDays(rFull)
   const span = Number.isFinite(RANGES[range].days) ? RANGES[range].days : days.length ? daysBetween(days[0].date, today) + 1 : 0
   const partial = (k: NutrientKey) => rFull.some((d) => d.unknown[k] > 0)
@@ -60,7 +75,9 @@ export default function Nutrition() {
           <h2>飲食</h2>
           <p className="muted">還沒有飲食紀錄。</p>
           <p className="muted small">把餐點的照片或文字描述傳給 Claude，它會判斷份量與營養成分後直接寫入；也可以在這裡手動新增。</p>
-          <button className="ghost" onClick={() => setEditing('new')}>＋ 新增一項</button>
+          <button className="ghost" onClick={() => setEditing('new')}>
+            ＋ 新增一項
+          </button>
         </section>
         {editing && <FoodEditor food={editing === 'new' ? null : editing} date={date} onClose={() => setEditing(null)} />}
       </div>
@@ -70,26 +87,40 @@ export default function Nutrition() {
     <div className="page">
       <section className="card">
         <div className="row between">
-          <button className="ghost small-btn" aria-label="前一天" onClick={() => pick(addDays(date, -1))}>◀</button>
+          <button className="ghost small-btn" aria-label="前一天" onClick={() => pick(addDays(date, -1))}>
+            ◀
+          </button>
           <input type="date" value={date} max={today} onChange={(e) => pick(e.target.value)} />
           <span className="muted small">週{weekday(date)}</span>
-          <button className="ghost small-btn" aria-label="後一天" disabled={date >= today} onClick={() => pick(addDays(date, 1))}>▶</button>
+          <button className="ghost small-btn" aria-label="後一天" disabled={date >= today} onClick={() => pick(addDays(date, 1))}>
+            ▶
+          </button>
         </div>
         {date !== today && (
           <div className="row between not-today">
             <span>正在看 {fmtDate(date)}</span>
-            <button type="button" className="ghost small-btn" onClick={() => setPicked(null)}>回到今天</button>
+            <button type="button" className="ghost small-btn" onClick={() => setPicked(null)}>
+              回到今天
+            </button>
           </div>
         )}
         {dayGaps.length > 0 && (
           <div className="hint warn gap-note">
             <b>{day?.gaps.map(gapLabel).join('、')}未紀錄</b>：這天的合計不完整，實際攝取比顯示的多；不列入平均與趨勢圖。
-            {dayGaps.filter((x) => x.note).map((x) => (
-              <div key={x.id} className="small">{gapLabel(x.meal)}：{x.note}</div>
-            ))}
+            {dayGaps
+              .filter((x) => x.note)
+              .map((x) => (
+                <div key={x.id} className="small">
+                  {gapLabel(x.meal)}：{x.note}
+                </div>
+              ))}
           </div>
         )}
-        {day && day.count > 0 ? <DaySummary day={day} weight={bw(date)} goals={data.settings.nutrition_targets} /> : <p className="muted">這天沒有飲食紀錄</p>}
+        {day && day.count > 0 ? (
+          <DaySummary day={day} weight={bw(date)} goals={data.settings.nutrition_targets} />
+        ) : (
+          <p className="muted">這天沒有飲食紀錄</p>
+        )}
       </section>
 
       {meals.map((g) => (
@@ -104,7 +135,9 @@ export default function Nutrition() {
         </section>
       ))}
 
-      <button className="ghost" onClick={() => setEditing('new')}>＋ 新增一項（{fmtDate(date)}）</button>
+      <button className="ghost" onClick={() => setEditing('new')}>
+        ＋ 新增一項（{fmtDate(date)}）
+      </button>
       {editing && <FoodEditor food={editing === 'new' ? null : editing} date={date} onClose={() => setEditing(null)} />}
 
       <section className="card">
@@ -118,33 +151,57 @@ export default function Nutrition() {
         {rDays.length ? (
           <>
             <p className="muted small">
-              {span} 天中有 {rFull.length} 天完整紀錄
-              {nGap > 0 && `、${nGap} 天有餐次未紀錄（不列入平均與圖表）`}；平均只算完整紀錄的日子
-              {NUTRIENTS.some((n) => partial(n.key)) ? '。「≥」＝部分品項缺資料，數值為下限' : ''}
+              {span} 天中有 {rFull.length} 天有紀錄且未標缺餐
+              {nGap > 0 && `、${nGap} 天有餐次未紀錄（不列入平均與圖表）`}。今日尚未結束，不列入平均與趨勢。
+              {NUTRIENTS.some((n) => partial(n.key)) ? '「≥」＝部分品項缺資料，數值為下限' : ''}
             </p>
-            {avg ? (<>
-            <div className="stats">
-              <Stat label="熱量" v={r0(avg.kcal)} unit="kcal" />
-              <Stat label="蛋白質" v={`${partial('protein_g') ? '≥' : ''}${r0(avg.sum.protein_g)}`} unit="g" sub={avgPpk !== null ? `${avgPpk.toFixed(2)} g/kg` : undefined} />
-              <Stat label="脂肪" v={`${partial('fat_g') ? '≥' : ''}${r0(avg.sum.fat_g)}`} unit="g" />
-              <Stat label="碳水" v={`${partial('carbs_g') ? '≥' : ''}${r0(avg.sum.carbs_g)}`} unit="g" />
-            </div>
-            <h3>每日熱量</h3>
-            <LineChart
-              series={[
-                { name: '每日', color: COLOR.kcal, points: rFull.map((d) => ({ x: d.date, y: d.kcal })), digits: 0 },
-                { name: '7 日平均', color: '#8aa4d6', points: rolling.filter((p) => inRange(p.x)), dashed: true },
-              ]}
-            />
-            <h3>三大營養素（g）</h3>
-            <LineChart
-              series={[
-                { name: '蛋白質', color: COLOR.p, points: rFull.map((d) => ({ x: d.date, y: d.sum.protein_g })), digits: 0 },
-                { name: '脂肪', color: COLOR.f, points: rFull.map((d) => ({ x: d.date, y: d.sum.fat_g })), digits: 0 },
-                { name: '碳水', color: COLOR.c, points: rFull.map((d) => ({ x: d.date, y: d.sum.carbs_g })), digits: 0 },
-              ]}
-            />
-            </>) : <p className="muted">這段期間沒有完整紀錄的日子</p>}
+            {avg ? (
+              <>
+                <div className="stats">
+                  <Stat label="熱量" v={r0(avg.kcal)} unit="kcal" />
+                  <Stat
+                    label="蛋白質"
+                    v={`${partial('protein_g') ? '≥' : ''}${r0(avg.sum.protein_g)}`}
+                    unit="g"
+                    sub={avgPpk !== null && !partial('protein_g') ? `${avgPpk.toFixed(2)} g/kg` : undefined}
+                  />
+                  <Stat label="脂肪" v={`${partial('fat_g') ? '≥' : ''}${r0(avg.sum.fat_g)}`} unit="g" />
+                  <Stat label="碳水" v={`${partial('carbs_g') ? '≥' : ''}${r0(avg.sum.carbs_g)}`} unit="g" />
+                </div>
+                <h3>每日熱量</h3>
+                <LineChart
+                  series={[
+                    { name: '每日', color: COLOR.kcal, points: rFull.map((d) => ({ x: d.date, y: d.kcal })), digits: 0 },
+                    { name: '7 日平均', color: '#8aa4d6', points: rolling.filter((p) => inRange(p.x)), dashed: true },
+                  ]}
+                />
+                <h3>三大營養素（g）</h3>
+                <LineChart
+                  series={[
+                    {
+                      name: '蛋白質',
+                      color: COLOR.p,
+                      points: rFull.filter((d) => !d.unknown.protein_g).map((d) => ({ x: d.date, y: d.sum.protein_g })),
+                      digits: 0,
+                    },
+                    {
+                      name: '脂肪',
+                      color: COLOR.f,
+                      points: rFull.filter((d) => !d.unknown.fat_g).map((d) => ({ x: d.date, y: d.sum.fat_g })),
+                      digits: 0,
+                    },
+                    {
+                      name: '碳水',
+                      color: COLOR.c,
+                      points: rFull.filter((d) => !d.unknown.carbs_g).map((d) => ({ x: d.date, y: d.sum.carbs_g })),
+                      digits: 0,
+                    },
+                  ]}
+                />
+              </>
+            ) : (
+              <p className="muted">這段期間還沒有可計算平均的過往紀錄</p>
+            )}
             <table className="tbl">
               <thead>
                 <tr>
@@ -158,10 +215,21 @@ export default function Nutrition() {
               </thead>
               <tbody>
                 {[...rDays].reverse().map((d) => (
-                  <tr key={d.date} className={`click ${d.date === date ? 'sel' : ''}`} onClick={() => { pick(d.date); window.scrollTo(0, 0) }}>
+                  <tr
+                    key={d.date}
+                    className={`click ${d.date === date ? 'sel' : ''}`}
+                    onClick={() => {
+                      pick(d.date)
+                      window.scrollTo(0, 0)
+                    }}
+                  >
                     <td>
                       {fmtDate(d.date)} {weekday(d.date)}
-                      {!isComplete(d) && <span className="tag gap" title={`${d.gaps.map(gapLabel).join('、')}未紀錄`}>缺</span>}
+                      {!isComplete(d) && (
+                        <span className="tag gap" title={`${d.gaps.map(gapLabel).join('、')}未紀錄`}>
+                          缺
+                        </span>
+                      )}
                     </td>
                     <td>{d.count === 0 ? '—' : `${isComplete(d) ? '' : '≥'}${r0(d.kcal)}`}</td>
                     <td>{g(d, 'protein_g')}</td>
@@ -178,7 +246,6 @@ export default function Nutrition() {
           <p className="muted">這段期間沒有紀錄</p>
         )}
       </section>
-
     </div>
   )
 }
@@ -209,8 +276,18 @@ function DaySummary({ day, weight, goals }: { day: DayNutrition; weight: number 
         </div>
       )}
       <div className="stats three">
-        <Stat label="蛋白質" v={g(day, 'protein_g')} unit="g" color={COLOR.p}
-          sub={[pct && `${Math.round(pct.p * 100)}%`, weight && !day.unknown.protein_g && `${(day.sum.protein_g / weight).toFixed(2)} g/kg`].filter(Boolean).join('・')} />
+        <Stat
+          label="蛋白質"
+          v={g(day, 'protein_g')}
+          unit="g"
+          color={COLOR.p}
+          sub={[
+            pct && `${Math.round(pct.p * 100)}%`,
+            weight && isComplete(day) && !day.unknown.protein_g && `${(day.sum.protein_g / weight).toFixed(2)} g/kg`,
+          ]
+            .filter(Boolean)
+            .join('・')}
+        />
         <Stat label="脂肪" v={g(day, 'fat_g')} unit="g" color={COLOR.f} sub={pct ? `${Math.round(pct.f * 100)}%` : undefined} />
         <Stat label="碳水" v={g(day, 'carbs_g')} unit="g" color={COLOR.c} sub={pct ? `${Math.round(pct.c * 100)}%` : undefined} />
       </div>
@@ -242,19 +319,25 @@ function Goal({ p, why }: { p: GoalProgress; why: string }) {
   const v = p.value ?? 0
   const diff = Math.abs(p.target - v)
   const st =
-    p.value === null ? '沒有資料'
-    : p.status === 'unknown' ? '資料不完整'
-    : p.status === 'over' ? `超過 ${fmt(v - p.target)}`
-    : p.kind === 'max' ? `剩 ${fmt(diff)}`
-    : p.status === 'ok' ? '達成'
-    : `還差 ${fmt(diff)}`
+    p.value === null
+      ? '沒有資料'
+      : p.status === 'unknown'
+        ? '資料不完整'
+        : p.status === 'over'
+          ? `超過 ${fmt(v - p.target)}`
+          : p.kind === 'max'
+            ? `剩 ${fmt(diff)}`
+            : p.status === 'ok'
+              ? '達成'
+              : `還差 ${fmt(diff)}`
   return (
     <div className={`goal ${p.status} ${p.kind}`}>
       <div className="row between">
         <span>
           {p.label}
           <span className="muted small">
-            {' '}{p.value === null ? '—' : `${p.partial ? '≥' : ''}${fmt(v)}`} / {fmt(p.target)} {p.unit}
+            {' '}
+            {p.value === null ? '—' : `${p.partial ? '≥' : ''}${fmt(v)}`} / {fmt(p.target)} {p.unit}
           </span>
         </span>
         <span className="st">
@@ -299,7 +382,15 @@ function FoodRow({ f, onEdit }: { f: FoodLog; onEdit: () => void }) {
             </span>
           ))}
           {f.note && <p className="muted">{f.note}</p>}
-          <button className="link-btn" onClick={(e) => { e.stopPropagation(); onEdit() }}>修改或刪除</button>
+          <button
+            className="link-btn"
+            onClick={(e) => {
+              e.stopPropagation()
+              onEdit()
+            }}
+          >
+            修改或刪除
+          </button>
         </div>
       )}
     </div>
@@ -309,7 +400,9 @@ function FoodRow({ f, onEdit }: { f: FoodLog; onEdit: () => void }) {
 function Stat({ label, v, unit, sub, color }: { label: string; v: string; unit?: string; sub?: string; color?: string }) {
   return (
     <div className="stat">
-      <div className="muted small" style={color ? { color } : undefined}>{label}</div>
+      <div className="muted small" style={color ? { color } : undefined}>
+        {label}
+      </div>
       <div className="big">
         {v}
         {unit && <small>{unit}</small>}
@@ -325,38 +418,82 @@ const NUM_FIELDS: { key: NutrientKey | 'kcal'; label: string; unit: string }[] =
 function FoodEditor({ food, date, onClose }: { food: FoodLog | null; date: string; onClose: () => void }) {
   const store = useStore()
   const [v, setV] = useState<FoodInput>(
-    food ?? { date, time: null, meal: null, item: '', amount: null, kcal: 0, protein_g: null, fat_g: null, sat_fat_g: null, carbs_g: null, sugar_g: null, fiber_g: null, sodium_mg: null, source: '估算', note: null },
+    food ?? {
+      date,
+      time: null,
+      meal: null,
+      item: '',
+      amount: null,
+      kcal: 0,
+      protein_g: null,
+      fat_g: null,
+      sat_fat_g: null,
+      carbs_g: null,
+      sugar_g: null,
+      fiber_g: null,
+      sodium_mg: null,
+      source: '估算',
+      note: null,
+    },
   )
   const set = (patch: Partial<FoodInput>) => setV({ ...v, ...patch })
-  const numText = (x: number | null) => (x === null ? '' : String(x))
-  const parse = (t: string) => (t.trim() === '' || !Number.isFinite(Number(t)) ? null : Number(t))
+  const [numbers, setNumbers] = useState(() => Object.fromEntries(NUM_FIELDS.map(({ key }) => [key, String(food?.[key] ?? '')])))
+  const parse = (t: string) => (t.trim() === '' ? null : Number(t.trim().replace(',', '.')))
+  const invalid = NUM_FIELDS.some(({ key }) => {
+    const n = parse(numbers[key])
+    return n === null ? key === 'kcal' : !Number.isFinite(n) || n < 0
+  })
   const save = () => {
-    const { id: _id, extra: _extra, ...fields } = v as FoodInput & { id?: unknown }
-    saveFood(store, food ? { ...fields, id: food.id } : fields)
+    if (invalid) return
+    const values = Object.fromEntries(NUM_FIELDS.map(({ key }) => [key, parse(numbers[key])]))
+    const { item, date, time, meal, amount, source, note } = v
+    saveFood(store, { item: item.trim(), date, time, meal, amount, source, note, ...values, id: food?.id } as FoodInput & {
+      id?: string | number
+    })
     toast(food ? '已更新' : '已新增')
     onClose()
   }
   return (
     <Sheet title={food ? '修改食物' : '新增食物'} onClose={onClose}>
-      <label>品項<input value={v.item} onChange={(e) => set({ item: e.target.value })} /></label>
+      <label>
+        品項
+        <input value={v.item} onChange={(e) => set({ item: e.target.value })} />
+      </label>
       <div className="grid3">
-        <label>日期<input type="date" value={v.date} onChange={(e) => e.target.value && set({ date: e.target.value })} /></label>
-        <label>時間<input type="time" value={v.time ?? ''} onChange={(e) => set({ time: e.target.value || null })} /></label>
+        <label>
+          日期
+          <input type="date" value={v.date} onChange={(e) => e.target.value && set({ date: e.target.value })} />
+        </label>
+        <label>
+          時間
+          <input type="time" value={v.time ?? ''} onChange={(e) => set({ time: e.target.value || null })} />
+        </label>
         <label>
           餐別
           <select value={v.meal ?? ''} onChange={(e) => set({ meal: (e.target.value || null) as Meal | null })}>
             <option value="">未指定</option>
-            {MEALS.map((m) => <option key={m} value={m}>{m}</option>)}
+            {MEALS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
           </select>
         </label>
       </div>
-      <label>份量<input value={v.amount ?? ''} onChange={(e) => set({ amount: e.target.value || null })} /></label>
+      <label>
+        份量
+        <input value={v.amount ?? ''} onChange={(e) => set({ amount: e.target.value || null })} />
+      </label>
       <div className="grid2">
         {NUM_FIELDS.map((f) => (
           <label key={f.key}>
             {f.label}（{f.unit}）
-            <input inputMode="decimal" value={numText(v[f.key] as number | null)} placeholder={f.key === 'kcal' ? '' : '不知道'}
-              onChange={(e) => set({ [f.key]: f.key === 'kcal' ? parse(e.target.value) ?? 0 : parse(e.target.value) } as Partial<FoodInput>)} />
+            <input
+              inputMode="decimal"
+              value={numbers[f.key]}
+              placeholder={f.key === 'kcal' ? '必填' : '不知道'}
+              onChange={(e) => setNumbers({ ...numbers, [f.key]: e.target.value })}
+            />
           </label>
         ))}
       </div>
@@ -364,13 +501,31 @@ function FoodEditor({ food, date, onClose }: { food: FoodLog | null; date: strin
         來源
         <select value={v.source ?? ''} onChange={(e) => set({ source: (e.target.value || null) as FoodInput['source'] })}>
           <option value="">未指定</option>
-          {FOOD_SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
+          {FOOD_SOURCES.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
         </select>
       </label>
-      <label>備註<input value={v.note ?? ''} onChange={(e) => set({ note: e.target.value || null })} /></label>
-      <button className="primary" disabled={!v.item.trim()} onClick={save}>{food ? '儲存' : '新增'}</button>
+      <label>
+        備註
+        <input value={v.note ?? ''} onChange={(e) => set({ note: e.target.value || null })} />
+      </label>
+      <button className="primary" disabled={invalid || !v.item.trim()} onClick={save}>
+        {food ? '儲存' : '新增'}
+      </button>
       {food && (
-        <button className="danger" onClick={() => { deleteFood(store, food.id); toast('已刪除', () => saveFood(store, { ...food, id: undefined })); onClose() }}>刪除</button>
+        <button
+          className="danger"
+          onClick={() => {
+            deleteFood(store, food.id)
+            toast('已刪除', () => saveFood(store, { ...food, id: undefined }))
+            onClose()
+          }}
+        >
+          刪除
+        </button>
       )}
     </Sheet>
   )

@@ -10,7 +10,7 @@ create extension if not exists pgcrypto;
 
 -- ---------- 共用：updated_at 自動更新 ----------
 create or replace function public.touch_updated_at() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = pg_catalog as $$
 begin
   new.updated_at := now();
   return new;
@@ -294,11 +294,11 @@ select
   se.id as session_id,
   e.id as entry_id,
   s.id as set_id,
-  c.name as category,
+  coalesce(e.plan->>'category_name', c.name) as category,
   x.name as exercise,
   x.measure,
-  x.unilateral,
-  x.bw_factor,
+  coalesce((e.plan->>'unilateral')::boolean, x.unilateral) as unilateral,
+  coalesce((e.plan->>'bw_factor')::numeric, x.bw_factor) as bw_factor,
   se.body_weight,
   (e.plan->>'weight')::numeric as plan_weight,
   (e.plan->>'next_weight')::numeric as plan_next_weight,
@@ -309,8 +309,8 @@ select
   s.side,
   s.kind,
   s.kg,
-  case when s.kg is not null and se.body_weight is not null then s.kg + x.bw_factor * se.body_weight
-       when s.kg is not null and x.bw_factor = 0 then s.kg end as effective_load,
+  case when s.kg is not null and se.body_weight is not null then s.kg + coalesce((e.plan->>'bw_factor')::numeric, x.bw_factor) * se.body_weight
+       when s.kg is not null and coalesce((e.plan->>'bw_factor')::numeric, x.bw_factor) = 0 then s.kg end as effective_load,
   s.reps,
   s.seconds,
   s.avg_hr,
@@ -353,6 +353,19 @@ as $$
 declare uid uuid := auth.uid();
 begin
   if uid is null then raise exception '尚未登入'; end if;
+  perform 1 from exercises where id = p_exercise and user_id = uid for update;
+  if not found then raise exception '找不到這個動作'; end if;
+  if p_event is not null then
+    if exists (select 1 from progression_events where id = (p_event->>'id')::uuid and user_id = uid
+               and exercise_id = p_exercise) then return; end if;
+    if p_event->>'entry_id' is not null and not exists
+      (select 1 from entries where id = (p_event->>'entry_id')::uuid and user_id = uid and exercise_id = p_exercise)
+      then raise exception '找不到對應的動作紀錄'; end if;
+    if p_event->'before' ?& array['weight','next_weight','sets','rep_lo','rep_hi']
+       and not exists (select 1 from exercises x where x.id = p_exercise and x.user_id = uid
+                       and to_jsonb(x) @> (p_event->'before'))
+      then raise exception '目前計畫已變更，請同步後再調整'; end if;
+  end if;
   update exercises set
     weight      = case when p_plan ? 'weight'      then (p_plan->>'weight')::numeric      else weight end,
     next_weight = case when p_plan ? 'next_weight' then (p_plan->>'next_weight')::numeric else next_weight end,
@@ -364,8 +377,7 @@ begin
   if p_event is not null then
     insert into progression_events (id, user_id, exercise_id, date, kind, before, after, entry_id, note)
     values ((p_event->>'id')::uuid, uid, p_exercise, (p_event->>'date')::date, p_event->>'kind',
-            p_event->'before', p_event->'after', (p_event->>'entry_id')::uuid, p_event->>'note')
-    on conflict (id) do nothing;
+            p_event->'before', p_event->'after', (p_event->>'entry_id')::uuid, p_event->>'note');
   end if;
 end $$;
 
@@ -382,11 +394,16 @@ declare
   uid uuid := auth.uid();
   result jsonb := '{}'::jsonb;
   n int;
+  t text;
 begin
   if uid is null then raise exception '尚未登入'; end if;
-  if jsonb_typeof(p_data) <> 'object' or not (p_data ? 'exercises' and p_data ? 'sessions') then
-    raise exception '備份格式不正確';
+  if jsonb_typeof(p_data->'settings') is distinct from 'object' then
+    raise exception '備份缺少有效設定';
   end if;
+  foreach t in array array['categories','exercises','routines','routine_items','cycle_credits','sessions','entries',
+                           'sets','progression_events','cycles','body_metrics','food_logs','food_gaps'] loop
+    if jsonb_typeof(p_data->t) is distinct from 'array' then raise exception '備份缺少有效資料表 %', t; end if;
+  end loop;
 
   delete from progression_events where user_id = uid;
   delete from sessions where user_id = uid;      -- 連帶刪除 entries、sets
@@ -457,6 +474,10 @@ begin
   from jsonb_populate_recordset(null::sets, coalesce(p_data->'sets', '[]')) r;
   get diagnostics n = row_count; result := result || jsonb_build_object('sets', n);
 
+  if exists (select from jsonb_populate_recordset(null::progression_events, p_data->'progression_events') r
+             where r.entry_id is not null and not exists
+               (select from entries e where e.user_id = uid and e.id = r.entry_id and e.exercise_id = r.exercise_id))
+    then raise exception '備份中的調整事件找不到對應動作紀錄'; end if;
   insert into progression_events (id, user_id, exercise_id, date, kind, before, after, entry_id, note, created_at)
   select r.id, uid, r.exercise_id, r.date, r.kind, r.before, r.after, r.entry_id, r.note, coalesce(r.created_at, now())
   from jsonb_populate_recordset(null::progression_events, coalesce(p_data->'progression_events', '[]')) r;
@@ -483,8 +504,7 @@ begin
 
   insert into food_gaps (user_id, date, meal, note, created_at)
   select uid, r.date, r.meal, r.note, coalesce(r.created_at, now())
-  from jsonb_populate_recordset(null::food_gaps, coalesce(p_data->'food_gaps', '[]')) r
-  on conflict do nothing;
+  from jsonb_populate_recordset(null::food_gaps, coalesce(p_data->'food_gaps', '[]')) r;
   get diagnostics n = row_count; result := result || jsonb_build_object('food_gaps', n);
 
   return result;
@@ -494,3 +514,63 @@ revoke execute on function public.apply_plan(uuid, jsonb, jsonb) from public, an
 revoke execute on function public.restore_backup(jsonb) from public, anon;
 grant execute on function public.apply_plan(uuid, jsonb, jsonb) to authenticated;
 grant execute on function public.restore_backup(jsonb) to authenticated;
+
+-- 一次操作中的相關寫入共用交易。僅接受訓練頁產生的固定欄位，不執行客戶端傳入的 SQL。
+create or replace function public.commit_workout_ops(p_ops jsonb)
+returns void language plpgsql security invoker set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  o jsonb;
+  k text;
+  rid uuid;
+begin
+  if uid is null then raise exception '尚未登入'; end if;
+  if jsonb_typeof(p_ops) is distinct from 'array' then raise exception '無效的操作'; end if;
+  for o in select value from jsonb_array_elements(p_ops) loop
+    k := (o->>'kind') || ':' || coalesce(o->>'table', '');
+    rid := (o->>'id')::uuid;
+    case k
+      when 'upsert:sessions' then
+        insert into sessions(id,user_id,date,started_at,ended_at,body_weight,note)
+        select id,uid,date,started_at,ended_at,body_weight,note
+          from jsonb_populate_recordset(null::sessions,o->'rows') on conflict(id) do nothing;
+      when 'upsert:entries' then
+        insert into entries(id,user_id,session_id,exercise_id,position,plan,note)
+        select id,uid,session_id,exercise_id,position,plan,note
+          from jsonb_populate_recordset(null::entries,o->'rows') on conflict(id) do nothing;
+      when 'upsert:sets' then
+        insert into sets(id,user_id,entry_id,idx,side,kind,kg,reps,seconds,avg_hr,max_hr,failure,done_at)
+        select id,uid,entry_id,idx,side,kind,kg,reps,seconds,avg_hr,max_hr,failure,done_at
+          from jsonb_populate_recordset(null::sets,o->'rows') on conflict(id) do nothing;
+      when 'apply_plan:' then
+        if exists (select from progression_events where user_id=uid and id=(o#>>'{event,id}')::uuid) then
+          continue;
+        end if;
+        perform public.apply_plan((o->>'exercise_id')::uuid, o->'plan', o->'event');
+      when 'update:sessions' then
+        update sessions set ended_at=(o#>>'{patch,ended_at}')::timestamptz where user_id=uid and id=rid;
+        if not found then raise exception '訓練已不存在'; end if;
+      when 'update:entries' then
+        if (o->'patch') ? 'position' then
+          update entries set position=(o#>>'{patch,position}')::int where user_id=uid and id=rid;
+        elsif (o->'patch') ? 'plan' then
+          update entries e set plan=o#>'{patch,plan}' where e.user_id=uid and e.id=rid
+            and not exists (select from sets where user_id=uid and entry_id=rid)
+            and exists (select from exercises x where x.id=e.exercise_id and x.user_id=uid
+               and to_jsonb(x) @> jsonb_build_object('weight',o#>'{patch,plan,weight}','next_weight',o#>'{patch,plan,next_weight}',
+                 'sets',o#>'{patch,plan,sets}','rep_lo',o#>'{patch,plan,rep_lo}','rep_hi',o#>'{patch,plan,rep_hi}'));
+        else raise exception '未知的動作修改';
+        end if;
+      when 'delete:entries' then
+        delete from entries e where e.user_id=uid and e.id in (select value::uuid from jsonb_array_elements_text(o->'ids'))
+          and not exists (select from sets where user_id=uid and entry_id=e.id);
+      when 'update:routine_items' then update routine_items set position=(o#>>'{patch,position}')::int where user_id=uid and id=rid;
+      when 'update:routines' then update routines set sort=(o#>>'{patch,sort}')::int where user_id=uid and id=rid;
+      when 'update:exercises' then update exercises set sort=(o#>>'{patch,sort}')::int where user_id=uid and id=rid;
+      when 'update:categories' then update categories set sort=(o#>>'{patch,sort}')::int where user_id=uid and id=rid;
+      else raise exception '未知的操作 %', k;
+    end case;
+  end loop;
+end $$;
+revoke execute on function public.commit_workout_ops(jsonb) from public, anon;
+grant execute on function public.commit_workout_ops(jsonb) to authenticated;

@@ -21,8 +21,17 @@ export function routineDone(items: Pick<RoutineItem, 'exercise_id' | 'required'>
   return required.length ? required.every((i) => done.has(i.exercise_id)) : items.some((i) => done.has(i.exercise_id))
 }
 
+/** 只有同一組的左右兩側都完成才計入單邊課表，疲勞追蹤則保留任一側。 */
+export function completedIndices(log: Pick<EntryLog, 'sets'>): Set<number> {
+  const work = log.sets.filter((s) => s.kind === 'working')
+  const both = new Set(work.filter((s) => s.side === 'both').map((s) => s.idx))
+  const left = new Set(work.filter((s) => s.side === 'left').map((s) => s.idx))
+  for (const s of work) if (s.side === 'right' && left.has(s.idx)) both.add(s.idx)
+  return both
+}
+
 /**
- * 每天完成了哪些課表（只列有完成任何課表的日子）。
+ * 保留只做一部分的訓練日，讓它也能觸發換輪。
  * from 之前的紀錄不推算（null＝全部推算）；credits 直接計入，與推算結果合併。
  */
 export function routineDays(
@@ -32,18 +41,36 @@ export function routineDays(
   from: string | null = null,
 ): Map<string, Set<string>> {
   const doneByDay = new Map<string, Set<string>>()
+  const frozen = new Map<string, Map<string, { id: string; required: string[] }[]>>()
   for (const log of logs) {
     if ((from && log.date < from) || !log.sets.some((s) => s.kind === 'working')) continue
     const set = doneByDay.get(log.date) ?? new Set<string>()
-    set.add(log.entry.exercise_id)
+    if (completedIndices(log).size) {
+      set.add(log.entry.exercise_id)
+      const rules = log.entry.plan?.routines
+      if (rules) {
+        const day = frozen.get(log.date) ?? new Map()
+        if (!day.has(log.entry.exercise_id)) day.set(log.entry.exercise_id, rules)
+        frozen.set(log.date, day)
+      }
+    }
     doneByDay.set(log.date, set)
   }
   const byRoutine = new Map<string, typeof items>()
   for (const it of items) byRoutine.set(it.routine_id, [...(byRoutine.get(it.routine_id) ?? []), it])
   const out = new Map<string, Set<string>>()
   for (const [date, done] of doneByDay) {
-    const finished = new Set([...byRoutine].filter(([, its]) => routineDone(its, done)).map(([id]) => id))
-    if (finished.size) out.set(date, finished)
+    const saved = frozen.get(date)
+    const finished = new Set<string>()
+    for (const ex of done) {
+      const rules = saved?.get(ex)
+      if (rules) {
+        for (const rule of rules) if (rule.required.every((id) => done.has(id))) finished.add(rule.id)
+      } else {
+        for (const [id, its] of byRoutine) if (its.some((i) => i.exercise_id === ex) && routineDone(its, done)) finished.add(id)
+      }
+    }
+    out.set(date, finished)
   }
   for (const c of credits) out.set(c.date, (out.get(c.date) ?? new Set<string>()).add(c.routine_id))
   return out
@@ -81,7 +108,11 @@ export function cycleStatuses(cycles: Cycle[], days: Map<string, Set<string>>): 
  * 新一輪從完成日之後第一個有紀錄的日子開始；若那一輪也已完成，繼續往下推。
  * 回傳的列沒有 id，由呼叫端產生。
  */
-export function pendingCycles(cycles: Cycle[], days: Map<string, Set<string>>, routines: Pick<Routine, 'id' | 'cycle_target' | 'active'>[]): Omit<Cycle, 'id'>[] {
+export function pendingCycles(
+  cycles: Cycle[],
+  days: Map<string, Set<string>>,
+  routines: Pick<Routine, 'id' | 'cycle_target' | 'active'>[],
+): Omit<Cycle, 'id'>[] {
   const targets = Object.fromEntries(routines.filter((r) => r.active && r.cycle_target > 0).map((r) => [r.id, r.cycle_target]))
   if (!Object.keys(targets).length) return []
   const all: Cycle[] = [...cycles]

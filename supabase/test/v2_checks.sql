@@ -1,5 +1,5 @@
 -- v2 結構的本機檢查：RLS、view、交易函式。以 psql -v ON_ERROR_STOP=1 執行，任何失敗都會中止。
-\set uid '10f08581-b430-4082-bfc1-e84f37d1b82d'
+\set uid '00000000-0000-4000-8000-000000000001'
 \set other '00000000-0000-0000-0000-000000000002'
 insert into auth.users (id) values (:'other') on conflict do nothing;
 
@@ -94,4 +94,54 @@ do $$ begin
   end if;
 end $$;
 commit;
+-- 不完整的檔案不得清空資料。批次失敗須整批復原，成功重送不重複。
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', :'uid', true);
+do $$
+declare
+  sid uuid := gen_random_uuid();
+  eid uuid := gen_random_uuid();
+  xid uuid := (select id from exercises where name='臥推');
+  ops jsonb;
+  p jsonb;
+begin
+  begin
+    perform restore_backup('{"settings":{},"exercises":[],"sessions":[]}');
+    raise exception '不完整的備份應拒絕';
+  exception when raise_exception then
+    if sqlerrm not like '備份缺少有效資料表%' then raise; end if;
+  end;
+  select jsonb_build_object('weight',weight,'next_weight',next_weight,'sets',sets,'rep_lo',rep_lo,'rep_hi',rep_hi)
+    into p from exercises where id=xid;
+  ops := jsonb_build_array(
+    jsonb_build_object('kind','upsert','table','sessions','rows',jsonb_build_array(jsonb_build_object('id',sid,'date','2026-11-02','body_weight',70))),
+    jsonb_build_object('kind','upsert','table','entries','rows',jsonb_build_array(jsonb_build_object('id',eid,'session_id',sid,'exercise_id',xid,'position',1,'plan',p||'{"bw_factor":0.5,"category_name":"舊類別"}'))),
+    jsonb_build_object('kind','upsert','table','sets','rows',jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'entry_id',eid,'idx',1,'side','both','kind','working','kg',24,'reps',12))));
+  begin
+    perform commit_workout_ops(ops||'[{"kind":"invalid"}]');
+    raise exception '無效操作應拒絕';
+  exception when raise_exception then
+    if sqlerrm not like '未知的操作%' then raise; end if;
+  end;
+  if exists(select from sessions where id=sid) then raise exception '交易未復原'; end if;
+  perform commit_workout_ops(ops);
+  perform commit_workout_ops(ops);
+  if (select count(*) from set_log where entry_id=eid and effective_load=59 and category='舊類別') <> 1
+    then raise exception '快照或重送結果錯誤'; end if;
+  ops := jsonb_build_array(
+    jsonb_build_object('kind','update','table','sessions','id',sid,'patch',jsonb_build_object('ended_at',now())),
+    jsonb_build_object('kind','apply_plan','exercise_id',xid,'plan','{"weight":26,"next_weight":null}'::jsonb,
+      'event',jsonb_build_object('id',gen_random_uuid(),'date','2026-11-02','entry_id',eid,'kind','adapted','before',p,'after','{"weight":26,"next_weight":null}'::jsonb)),
+    jsonb_build_object('kind','delete','table','entries','ids',jsonb_build_array(eid)));
+  perform commit_workout_ops(ops);
+  if not exists(select from sessions where id=sid and ended_at is not null) or not exists(select from entries where id=eid)
+     or not exists(select from exercises where id=xid and weight=26 and next_weight is null)
+    then raise exception '結束訓練和計畫更新失敗'; end if;
+  perform apply_plan(xid,'{"weight":28}');
+  perform commit_workout_ops(ops);
+  if not exists(select from exercises where id=xid and weight=28)
+    then raise exception '舊事件覆寫新計畫'; end if;
+end $$;
+rollback;
 \echo 'v2 檢查全部通過'

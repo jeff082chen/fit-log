@@ -6,7 +6,17 @@ import { pendingCycles, routineDays } from '../domain/cycle'
 import { adjustPlan, evaluate, type PlanInput } from '../domain/engine'
 import { bodyWeightOn } from '../domain/metrics'
 import type { FoodLog } from '../domain/nutrition'
-import { planOf, type BodyMetric, type Entry, type EventKind, type Exercise, type Plan, type Settings, type WorkSet } from '../domain/types'
+import {
+  planOf,
+  type BodyMetric,
+  type Entry,
+  type EventKind,
+  type Exercise,
+  type Plan,
+  type PlanSnapshot,
+  type Settings,
+  type WorkSet,
+} from '../domain/types'
 import type { DB } from './data'
 
 export const newId = (): string => crypto.randomUUID()
@@ -22,6 +32,28 @@ const asRow = <T extends object>(r: T) => r as unknown as { id: string } & Recor
 
 export const engineOptions = (s: Settings) => ({ failure_blocks_increase: s.failure_blocks_increase, bridge_set: s.bridge_set })
 
+/** 僅新增紀錄時凍結判斷依據，舊資料不回填推測值。 */
+export function snapshot(db: DB, ex: Exercise): PlanSnapshot {
+  const routines = db.items
+    .filter((i) => i.exercise_id === ex.id)
+    .map((i) => ({
+      id: i.routine_id,
+      optional: !i.required,
+      required: (db.routineItems.get(i.routine_id) ?? [])
+        .filter((it) => it.required && db.exercise.get(it.exercise_id)?.active)
+        .map((it) => it.exercise_id),
+    }))
+  return {
+    ...planOf(ex),
+    ...engineOptions(db.settings),
+    unilateral: ex.unilateral,
+    category_id: ex.category_id,
+    category_name: db.category.get(ex.category_id)?.name,
+    bw_factor: ex.bw_factor,
+    routines,
+  }
+}
+
 // ---------- 訓練 ----------
 
 /** 進行中的訓練（沒有結束時間）；有多個時取最新的 */
@@ -33,13 +65,26 @@ export function openSession(db: DB) {
 export function startSession(store: Store, db: DB, routineId: string | null, date = today()): string {
   const id = newId()
   const ops: Parameters<Store['dispatch']> = [
-    { kind: 'upsert', table: 'sessions', rows: [asRow({ id, date, started_at: nowIso(), ended_at: null, body_weight: bodyWeightOn(db.body, date), note: null })] },
+    {
+      kind: 'upsert',
+      table: 'sessions',
+      rows: [asRow({ id, date, started_at: nowIso(), ended_at: null, body_weight: bodyWeightOn(db.body, date), note: null })],
+    },
   ]
   if (routineId) {
     const entries = (db.routineItems.get(routineId) ?? [])
       .map((it) => db.exercise.get(it.exercise_id))
       .filter((e): e is Exercise => !!e && e.active)
-      .map((e, i) => asRow<Entry>({ id: newId(), session_id: id, exercise_id: e.id, position: i + 1, plan: planOf(e), note: null }))
+      .map((e, i) =>
+        asRow<Entry>({
+          id: newId(),
+          session_id: id,
+          exercise_id: e.id,
+          position: i + 1,
+          plan: { ...snapshot(db, e), selected_routine_id: routineId },
+          note: null,
+        }),
+      )
     if (entries.length) ops.push({ kind: 'upsert', table: 'entries', rows: entries })
   }
   store.dispatch(...ops)
@@ -49,7 +94,11 @@ export function startSession(store: Store, db: DB, routineId: string | null, dat
 export function addEntry(store: Store, db: DB, sessionId: string, ex: Exercise): string {
   const id = newId()
   const position = Math.max(0, ...(db.entriesBySession.get(sessionId) ?? []).map((e) => e.position)) + 1
-  store.dispatch({ kind: 'upsert', table: 'entries', rows: [asRow<Entry>({ id, session_id: sessionId, exercise_id: ex.id, position, plan: planOf(ex), note: null })] })
+  store.dispatch({
+    kind: 'upsert',
+    table: 'entries',
+    rows: [asRow<Entry>({ id, session_id: sessionId, exercise_id: ex.id, position, plan: snapshot(db, ex), note: null })],
+  })
   return id
 }
 
@@ -88,27 +137,61 @@ export function deleteSession(store: Store, id: string) {
  * 有氧的一鍵記錄：有進行中的訓練就加到裡面，否則建立一筆已結束的當天訓練。
  * seconds、心率可以留空。
  */
-export function logCardio(store: Store, db: DB, ex: Exercise, v: { seconds: number | null; avg_hr: number | null; max_hr: number | null }, date = today()) {
+export function logCardio(
+  store: Store,
+  db: DB,
+  ex: Exercise,
+  v: { seconds: number | null; avg_hr: number | null; max_hr: number | null },
+  date = today(),
+) {
   const open = openSession(db)
-  const sessionId = open && open.date === date ? open.id : newId()
+  const existing = open?.date === date ? db.entriesBySession.get(open.id)?.find((e) => e.exercise_id === ex.id) : undefined
+  const separate = !!existing && !!db.setsByEntry.get(existing.id)?.length
+  const sessionId = open && open.date === date && !separate ? open.id : newId()
   const ops: Parameters<Store['dispatch']> = []
-  if (!open || open.date !== date) {
+  if (!open || open.date !== date || separate) {
     const t = nowIso()
-    ops.push({ kind: 'upsert', table: 'sessions', rows: [asRow({ id: sessionId, date, started_at: t, ended_at: t, body_weight: bodyWeightOn(db.body, date), note: null })] })
+    ops.push({
+      kind: 'upsert',
+      table: 'sessions',
+      rows: [asRow({ id: sessionId, date, started_at: t, ended_at: t, body_weight: bodyWeightOn(db.body, date), note: null })],
+    })
   }
-  const entryId = newId()
+  const entryId = !separate && existing ? existing.id : newId()
   const position = Math.max(0, ...(db.entriesBySession.get(sessionId) ?? []).map((e) => e.position)) + 1
-  ops.push(
-    { kind: 'upsert', table: 'entries', rows: [asRow<Entry>({ id: entryId, session_id: sessionId, exercise_id: ex.id, position, plan: planOf(ex), note: null })] },
-    { kind: 'upsert', table: 'sets', rows: [asRow<WorkSet>({ id: newId(), entry_id: entryId, idx: 1, side: 'both', kind: 'working', kg: null, reps: null, seconds: v.seconds, avg_hr: v.avg_hr, max_hr: v.max_hr, failure: null, done_at: nowIso() })] },
-  )
+  if (!existing || separate)
+    ops.push({
+      kind: 'upsert',
+      table: 'entries',
+      rows: [asRow<Entry>({ id: entryId, session_id: sessionId, exercise_id: ex.id, position, plan: snapshot(db, ex), note: null })],
+    })
+  ops.push({
+    kind: 'upsert',
+    table: 'sets',
+    rows: [
+      asRow<WorkSet>({
+        id: newId(),
+        entry_id: entryId,
+        idx: 1,
+        side: 'both',
+        kind: 'working',
+        kg: null,
+        reps: null,
+        seconds: v.seconds,
+        avg_hr: v.avg_hr,
+        max_hr: v.max_hr,
+        failure: null,
+        done_at: nowIso(),
+      }),
+    ],
+  })
   store.dispatch(...ops)
 }
 
 // ---------- 計畫調整 ----------
 
 function planEvent(ex: Exercise, kind: EventKind, after: Plan, date: string, entryId: string | null) {
-  return { id: newId(), exercise_id: ex.id, date, kind, before: planOf(ex), after, entry_id: entryId, note: null }
+  return { id: newId(), created_at: nowIso(), exercise_id: ex.id, date, kind, before: planOf(ex), after, entry_id: entryId, note: null }
 }
 
 /**
@@ -121,17 +204,33 @@ export function applyAdjust(store: Store, db: DB, ex: Exercise, input: PlanInput
   const ops: Parameters<Store['dispatch']> = [
     { kind: 'apply_plan', exercise_id: ex.id, plan: { ...r.plan }, event: asRow(planEvent(ex, r.kind, r.plan, date, entryId)) },
   ]
-  const open = openSession(db)
-  for (const e of open ? db.entriesBySession.get(open.id) ?? [] : [])
-    if (e.exercise_id === ex.id && !(db.setsByEntry.get(e.id) ?? []).length)
-      ops.push({ kind: 'update', table: 'entries', id: e.id, patch: { plan: r.plan } })
+  ops.push(...unstartedPlans(db, ex, r.plan))
   store.dispatch(...ops)
   return true
 }
 
+function unstartedPlans(db: DB, ex: Exercise, plan: Plan): Parameters<Store['dispatch']> {
+  const open = openSession(db)
+  if (!open) return []
+  return (db.entriesBySession.get(open.id) ?? [])
+    .filter((e) => e.exercise_id === ex.id && !db.setsByEntry.get(e.id)?.length)
+    .map((e) => ({ kind: 'update', table: 'entries', id: e.id, patch: { plan: { ...(e.plan ?? snapshot(db, ex)), ...plan } } }))
+}
+
 /** 套用引擎的適應完成或退回 */
-export function applyVerdict(store: Store, ex: Exercise, kind: 'adapted' | 'revert', plan: Plan, entryId: string | null, date = today()) {
-  store.dispatch({ kind: 'apply_plan', exercise_id: ex.id, plan: { ...plan }, event: asRow(planEvent(ex, kind, plan, date, entryId)) })
+export function applyVerdict(
+  store: Store,
+  db: DB,
+  ex: Exercise,
+  kind: 'adapted' | 'revert',
+  plan: Plan,
+  entryId: string | null,
+  date = today(),
+) {
+  store.dispatch(
+    { kind: 'apply_plan', exercise_id: ex.id, plan: { ...plan }, event: asRow(planEvent(ex, kind, plan, date, entryId)) },
+    ...unstartedPlans(db, ex, plan),
+  )
 }
 
 /**
@@ -140,8 +239,8 @@ export function applyVerdict(store: Store, ex: Exercise, kind: 'adapted' | 'reve
  */
 export function endSession(store: Store, db: DB, sessionId: string) {
   const s = db.session.get(sessionId)
-  if (!s) return
-  updateSession(store, sessionId, { ended_at: nowIso() })
+  if (!s || s.ended_at) return
+  const ops: Parameters<Store['dispatch']> = [{ kind: 'update', table: 'sessions', id: sessionId, patch: { ended_at: nowIso() } }]
   const opt = engineOptions(db.settings)
   const empty: string[] = []
   for (const e of db.entriesBySession.get(sessionId) ?? []) {
@@ -152,10 +251,19 @@ export function endSession(store: Store, db: DB, sessionId: string) {
       continue
     }
     if (!ex) continue
-    const v = evaluate(ex, db.logsByExercise.get(ex.id) ?? [], opt)
-    if (v.kind === 'adapted') applyVerdict(store, ex, 'adapted', v.plan, e.id, s.date)
+    const logs = (db.logsByExercise.get(ex.id) ?? []).filter((l) => l.sets.some((x) => x.kind === 'working'))
+    if (logs.at(-1)?.entry.id !== e.id) continue
+    const v = evaluate(ex, logs, opt)
+    if (v.kind === 'adapted')
+      ops.push({
+        kind: 'apply_plan',
+        exercise_id: ex.id,
+        plan: { ...v.plan },
+        event: asRow(planEvent(ex, 'adapted', v.plan, s.date, e.id)),
+      })
   }
-  if (empty.length) store.dispatch({ kind: 'delete', table: 'entries', ids: empty })
+  if (empty.length) ops.push({ kind: 'delete', table: 'entries', ids: empty })
+  store.dispatch(...ops)
 }
 
 // ---------- 動作、類別、課表 ----------
@@ -212,7 +320,11 @@ export function addRoutineItem(store: Store, db: DB, routineId: string, exercise
   const list = db.routineItems.get(routineId) ?? []
   if (list.some((i) => i.exercise_id === exerciseId)) return
   const position = Math.max(0, ...list.map((i) => i.position)) + 1
-  store.dispatch({ kind: 'upsert', table: 'routine_items', rows: [asRow({ id: newId(), routine_id: routineId, exercise_id: exerciseId, position, required: true })] })
+  store.dispatch({
+    kind: 'upsert',
+    table: 'routine_items',
+    rows: [asRow({ id: newId(), routine_id: routineId, exercise_id: exerciseId, position, required: true })],
+  })
 }
 
 export function updateRoutineItem(store: Store, id: string, patch: Record<string, unknown>) {
@@ -223,7 +335,13 @@ export function removeRoutineItem(store: Store, id: string) {
   store.dispatch({ kind: 'delete', table: 'routine_items', ids: [id] })
 }
 
-export function swapPositions<T extends { id: string; position?: number; sort?: number }>(store: Store, table: 'routine_items' | 'routines' | 'categories' | 'exercises', list: T[], index: number, dir: -1 | 1) {
+export function swapPositions<T extends { id: string; position?: number; sort?: number }>(
+  store: Store,
+  table: 'routine_items' | 'routines' | 'categories' | 'exercises',
+  list: T[],
+  index: number,
+  dir: -1 | 1,
+) {
   const a = list[index]
   const b = list[index + dir]
   if (!a || !b) return
@@ -241,7 +359,12 @@ export function swapPositions<T extends { id: string; position?: number; sort?: 
 /** 依紀錄自動補上新的一輪（本輪完成後，下一個有紀錄的日子開始） */
 export function ensureCycles(store: Store, db: DB) {
   if (!db.cycles.length) return
-  const days = routineDays(db.logs, db.items, db.credits, db.settings.routines_from)
+  const days = routineDays(
+    db.logs,
+    db.items.filter((i) => db.exercise.get(i.exercise_id)?.active),
+    db.credits,
+    db.settings.routines_from,
+  )
   const pending = pendingCycles(db.cycles, days, db.routines)
   if (pending.length) store.dispatch({ kind: 'upsert', table: 'cycles', rows: pending.map((c) => asRow({ id: newId(), ...c })) })
 }
@@ -257,7 +380,11 @@ export function startCycle(store: Store, db: DB, date = today()) {
 // ---------- 身體、飲食、設定 ----------
 
 export function saveBody(store: Store, row: Omit<BodyMetric, 'id'> & { id?: string }) {
-  store.dispatch({ kind: 'upsert', table: 'body_metrics', rows: [asRow({ ...row, id: row.id ?? newId() })] })
+  store.dispatch({
+    kind: 'upsert',
+    table: 'body_metrics',
+    rows: [asRow({ date: row.date, weight: row.weight, body_fat_pct: row.body_fat_pct, smm: row.smm, id: row.id ?? newId() })],
+  })
 }
 
 export function deleteBody(store: Store, id: string) {

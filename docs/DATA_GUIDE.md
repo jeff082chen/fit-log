@@ -37,7 +37,9 @@
 
 **sessions**（一次訓練）：`date`、`started_at`、`ended_at`（null＝還在進行中）、`body_weight`（當天或之前最近一次的體重）、`note`。
 
-**entries**（某次訓練中的一個動作）：`session_id`、`exercise_id`、`position`、`plan`（開始時的計畫快照，格式同 exercises 的計畫欄位）、`note`。
+**entries**（某次訓練中的一個動作）：`session_id`、`exercise_id`、`position`、`plan`（計畫快照，包含 exercises 的計畫欄位）、`note`。
+
+新紀錄的 `plan` 同時保存類別 ID 與名稱、體重係數、單邊、銜接與力竭設定。每個 `routines[]` 有課表 id、當時啟用的必做動作 ID 陣列 required、此動作是否選做 optional。selected_routine_id 只代表帶入來源。優先用當時規則判斷當日完成狀態，缺快照的舊資料才回查現行設定。保留 `routines_from` 和 `cycle_credits` 的舊制邊界。
 
 **sets**（一組）：`entry_id`、`idx`（組序，從 1 開始）、`side`（`both`／`left`／`right`）、`kind`（`working` 正式組／`warmup` 熱身組）、`kg`、`reps`、`seconds`（計秒動作的秒數；有氧的總時間）、`avg_hr`、`max_hr`（有氧心率）、`failure`（是否力竭：true／false／null 未記錄；判斷只看計畫中最後一組）、`done_at`。
 
@@ -60,7 +62,7 @@ Supabase 另有 `set_log` view：一列一組，已經合併日期、類別、�
 ## 計算方式
 
 - **有效負重** L＝`kg` ＋ `bw_factor` × 當天體重（`sessions.body_weight`）。
-- **正式組數**：只算 `kind = 'working'`；單邊動作左右兩列算一組。
+- **正式組數**：只算 `kind = 'working'`；單邊動作同一 entry_id、idx 左右兩列都是正式組才算一組。單側仍列入實際負重與上次訓練日期。有氧與重訓組數分開。
 - **訓練量**：Σ L × 次數（只算正式組）。
 - **漸進判斷**（只看計畫重量下的前 S 組正式組，適應期看 W′ 的組）：
   - 累積期：S 組都達到 `rep_hi`，且最後一組沒有力竭（`failure_blocks_increase` 開啟時）→「已達標」，由使用者決定下一步（加重、加組或改範圍）。

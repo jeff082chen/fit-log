@@ -2,8 +2,19 @@
 
 import { useRef, useState } from 'react'
 import {
-  addRoutineItem, createCategory, createRoutine, deleteCategory, deleteRoutine, removeRoutineItem, saveSettings, startCycle,
-  swapPositions, today as todayStr, updateCategory, updateRoutine, updateRoutineItem,
+  addRoutineItem,
+  createCategory,
+  createRoutine,
+  deleteCategory,
+  deleteRoutine,
+  removeRoutineItem,
+  saveSettings,
+  startCycle,
+  swapPositions,
+  today as todayStr,
+  updateCategory,
+  updateRoutine,
+  updateRoutineItem,
 } from '../app/actions'
 import { buildBackup, downloadJson, inspectBackup } from '../app/backup'
 import { useDB, useStatus, useStore, type DB } from '../app/data'
@@ -57,7 +68,8 @@ function Routines({ db, onOpen }: { db: DB; onOpen: (id: string) => void }) {
               <button className="list-main" onClick={() => onOpen(r.id)}>
                 <b>{r.name}</b>
                 <span className="muted small">
-                  {items.length} 個動作{req < items.length && `（必做 ${req}）`}・{r.active ? (r.cycle_target ? `每輪 ${r.cycle_target} 次` : '不列入 Cycle') : '已停用'}
+                  {items.length} 個動作{req < items.length && `（必做 ${req}）`}・
+                  {r.active ? (r.cycle_target ? `每輪 ${r.cycle_target} 次` : '不列入 Cycle') : '已停用'}
                 </span>
               </button>
               <Order onMove={(d) => swapPositions(store, 'routines', db.routines, i, d)} first={i === 0} last={i === db.routines.length - 1} />
@@ -66,8 +78,16 @@ function Routines({ db, onOpen }: { db: DB; onOpen: (id: string) => void }) {
         })}
       </ul>
       <div className="row gap">
-        <input className="grow" placeholder="新課表名稱" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-        <button className="ghost" disabled={!name.trim()} onClick={add}>新增</button>
+        <input
+          className="grow"
+          placeholder="新課表名稱"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && add()}
+        />
+        <button className="ghost" disabled={!name.trim()} onClick={add}>
+          新增
+        </button>
       </div>
     </section>
   )
@@ -105,14 +125,28 @@ function RoutineEditor({ id, onClose }: { id: string; onClose: () => void }) {
         title={`加入「${r.name}」`}
         exclude={new Set(items.map((it) => it.exercise_id))}
         onClose={() => setPicking(false)}
-        onPick={(ex) => { addRoutineItem(store, db, id, ex.id); setPicking(false) }}
+        onPick={(ex) => {
+          addRoutineItem(store, db, id, ex.id)
+          setPicking(false)
+        }}
       />
     )
 
   return (
     <Sheet title="編輯課表" onClose={onClose}>
-      <label>名稱<input value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} /></label>
-      <Stepper label="每輪 Cycle 目標次數" value={r.cycle_target} min={0} max={14} onChange={(v) => updateRoutine(store, id, { cycle_target: v ?? 0 })} suffix="次" />
+      <label>
+        名稱
+        <input value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} />
+      </label>
+      <Stepper
+        integer
+        label="每輪 Cycle 目標次數"
+        value={r.cycle_target}
+        min={0}
+        max={14}
+        onChange={(v) => updateRoutine(store, id, { cycle_target: v ?? 0 })}
+        suffix="次"
+      />
       <p className="muted small">0＝不列入 Cycle。修改會從下一輪開始生效。</p>
       <label className="check">
         <input type="checkbox" checked={r.active} onChange={(e) => updateRoutine(store, id, { active: e.target.checked })} />
@@ -128,25 +162,31 @@ function RoutineEditor({ id, onClose }: { id: string; onClose: () => void }) {
             <li key={it.id} className={ex?.active ? '' : 'dim'}>
               <span className="list-main">
                 <b>{ex?.name ?? '（已刪除）'}</b>
-                {!ex?.active && <span className="muted small">動作已停用，開始訓練時不會帶入</span>}
+                {!ex?.active && <span className="muted small">已停用，不帶入也不列入新紀錄的必做項目</span>}
               </span>
               <button className={`tag${it.required ? ' on' : ''}`} onClick={() => updateRoutineItem(store, it.id, { required: !it.required })}>
                 {it.required ? '必做' : '選做'}
               </button>
               <Order onMove={(d) => swapPositions(store, 'routine_items', items, i, d)} first={i === 0} last={i === items.length - 1} />
-              <button className="x" aria-label="移出課表" onClick={() => removeRoutineItem(store, it.id)}>×</button>
+              <button className="x" aria-label="移出課表" onClick={() => removeRoutineItem(store, it.id)}>
+                ×
+              </button>
             </li>
           )
         })}
       </ul>
-      <button className="ghost" onClick={() => setPicking(true)}>＋ 加動作</button>
+      <button className="ghost" onClick={() => setPicking(true)}>
+        ＋ 加動作
+      </button>
       <p className="muted small">點「必做／選做」切換。選做的動作開始訓練時一樣會帶入，但不影響課表是否完成。</p>
 
       <div className="danger-zone">
         {credits || inCycles ? (
           <p className="muted small">這份課表已有 Cycle 紀錄，刪除會讓過去的 Cycle 進度改變；不再使用時請改為停用。</p>
         ) : (
-          <button className="danger" onClick={remove}>刪除課表</button>
+          <button className="danger" onClick={remove}>
+            刪除課表
+          </button>
         )}
       </div>
     </Sheet>
@@ -158,7 +198,12 @@ function RoutineEditor({ id, onClose }: { id: string; onClose: () => void }) {
 function CycleCard({ db }: { db: DB }) {
   const store = useStore()
   const today = todayStr()
-  const days = routineDays(db.logs, db.items, db.credits, db.settings.routines_from)
+  const days = routineDays(
+    db.logs,
+    db.items.filter((i) => db.exercise.get(i.exercise_id)?.active),
+    db.credits,
+    db.settings.routines_from,
+  )
   const statuses = cycleStatuses(db.cycles, days)
   const cur = statuses[statuses.length - 1]
   const restart = () => {
@@ -173,7 +218,11 @@ function CycleCard({ db }: { db: DB }) {
         {cur ? `目前這一輪從 ${fmtDate(cur.cycle.start_date)} 開始。` : '還沒有開始任何一輪。'}
         每輪的目標來自各課表的「每輪目標次數」；一輪完成後，下一個有訓練的日子會自動開始新的一輪。
       </p>
-      {cur?.cycle.start_date !== today && <button className="ghost" onClick={restart}>{cur ? '從今天重新開始一輪' : '從今天開始第一輪'}</button>}
+      {cur?.cycle.start_date !== today && (
+        <button className="ghost" onClick={restart}>
+          {cur ? '從今天重新開始一輪' : '從今天開始第一輪'}
+        </button>
+      )}
     </section>
   )
 }
@@ -207,21 +256,43 @@ function Categories({ db }: { db: DB }) {
         {db.categories.map((c, i) => (
           <li key={c.id}>
             {editing === c.id ? (
-              <input className="grow" defaultValue={c.name} autoFocus onBlur={(e) => rename(c.id, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+              <input
+                className="grow"
+                defaultValue={c.name}
+                autoFocus
+                onBlur={(e) => rename(c.id, e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+              />
             ) : (
               <button className="list-main" onClick={() => setEditing(c.id)}>
                 <b>{c.name}</b>
                 <span className="muted small">{count(c.id)} 個動作</span>
               </button>
             )}
-            <Order onMove={(d) => swapPositions(store, 'categories', db.categories, i, d)} first={i === 0} last={i === db.categories.length - 1} />
-            {count(c.id) === 0 && <button className="x" aria-label="刪除類別" onClick={() => deleteCategory(store, c.id)}>×</button>}
+            <Order
+              onMove={(d) => swapPositions(store, 'categories', db.categories, i, d)}
+              first={i === 0}
+              last={i === db.categories.length - 1}
+            />
+            {count(c.id) === 0 && (
+              <button className="x" aria-label="刪除類別" onClick={() => deleteCategory(store, c.id)}>
+                ×
+              </button>
+            )}
           </li>
         ))}
       </ul>
       <div className="row gap">
-        <input className="grow" placeholder="新類別名稱" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-        <button className="ghost" disabled={!name.trim()} onClick={add}>新增</button>
+        <input
+          className="grow"
+          placeholder="新類別名稱"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && add()}
+        />
+        <button className="ghost" disabled={!name.trim()} onClick={add}>
+          新增
+        </button>
       </div>
       <p className="muted small">點名稱可以改名；沒有動作的類別才能刪除。</p>
     </section>
@@ -237,7 +308,15 @@ function Profile({ db }: { db: DB }) {
     <section className="card">
       <h2>個人資料</h2>
       <p className="muted small">用於計算 FFMI 與年齡。</p>
-      <Stepper label="身高" value={height_cm} step={1} min={0} allowEmpty suffix="cm" onChange={(v) => saveSettings(store, { height_cm: v && v > 0 ? v : null })} />
+      <Stepper
+        label="身高"
+        value={height_cm}
+        step={1}
+        min={0}
+        allowEmpty
+        suffix="cm"
+        onChange={(v) => saveSettings(store, { height_cm: v && v > 0 ? v : null })}
+      />
       <label>
         生日
         <input type="date" value={birth_date ?? ''} onChange={(e) => saveSettings(store, { birth_date: e.target.value || null })} />
@@ -260,7 +339,16 @@ function Targets({ db }: { db: DB }) {
       <h2>每日飲食目標</h2>
       <p className="muted small">空白＝不設目標。熱量、脂肪、碳水以接近目標為準；蛋白質、纖維為下限；糖、飽和脂肪、鈉為上限。</p>
       {NUTRITION_GOALS.map((g) => (
-        <Stepper key={g.key} label={g.label} value={t[g.key] ?? null} step={g.unit === 'kcal' ? 50 : g.unit === 'mg' ? 100 : 5} min={0} allowEmpty suffix={g.unit} onChange={(v) => set(g.key, v)} />
+        <Stepper
+          key={g.key}
+          label={g.label}
+          value={t[g.key] ?? null}
+          step={g.unit === 'kcal' ? 50 : g.unit === 'mg' ? 100 : 5}
+          min={0}
+          allowEmpty
+          suffix={g.unit}
+          onChange={(v) => set(g.key, v)}
+        />
       ))}
     </section>
   )
@@ -273,7 +361,11 @@ function Rules({ db }: { db: DB }) {
     <section className="card">
       <h2>進步規則</h2>
       <label className="check">
-        <input type="checkbox" checked={s.failure_blocks_increase} onChange={(e) => saveSettings(store, { failure_blocks_increase: e.target.checked })} />
+        <input
+          type="checkbox"
+          checked={s.failure_blocks_increase}
+          onChange={(e) => saveSettings(store, { failure_blocks_increase: e.target.checked })}
+        />
         最後一組力竭時不算達標
       </label>
       <p className="muted small">開啟時，所有組都做到範圍上限、而且最後一組還沒力竭，才顯示「已達標」。</p>
@@ -310,7 +402,7 @@ function DataCard() {
     if (file.current) file.current.value = ''
   }
   const restore = async () => {
-    if (!pending) return
+    if (!pending || store.status.offline || store.status.pending || store.status.syncing || busy) return
     setBusy(true)
     try {
       const { _guide: _g, format: _f, exported_at: _e, ...data } = pending.data
@@ -329,21 +421,38 @@ function DataCard() {
       <h2>資料</h2>
       <p className="muted small">匯出檔是 JSON，內含資料說明，可以直接交給 Claude 等工具分析，也能用來還原。</p>
       <div className="row gap">
-        <button className="grow ghost" onClick={exportNow}>匯出 JSON</button>
-        <button className="grow ghost" disabled={status.pending > 0 || status.offline} onClick={() => file.current?.click()}>從檔案還原…</button>
+        <button className="grow ghost" onClick={exportNow}>
+          匯出 JSON
+        </button>
+        <button className="grow ghost" disabled={status.pending > 0 || status.offline || status.syncing} onClick={() => file.current?.click()}>
+          從檔案還原…
+        </button>
       </div>
-      {(status.pending > 0 || status.offline) && <p className="muted small">還原前需要先連上網路並同步完成。</p>}
+      {(status.pending > 0 || status.offline || status.syncing) && <p className="muted small">還原前需要先連上網路並同步完成。</p>}
       <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => pick(e.target.files?.[0])} />
       {pending && (
         <Sheet title="從檔案還原" onClose={() => !busy && setPending(null)}>
-          <p className="warn">還原會<b>刪除目前所有訓練、身體與飲食資料</b>，換成檔案裡的內容，無法復原。建議先匯出一份目前的資料。</p>
+          <p className="warn">
+            還原會<b>刪除目前所有訓練、身體與飲食資料</b>，換成檔案裡的內容，無法復原。建議先匯出一份目前的資料。
+          </p>
+          <p className="small">
+            目前有 {store.state.tables.sessions.size} 次訓練、{store.state.tables.sets.size} 組、{store.state.tables.body_metrics.size}{' '}
+            筆身體量測、{store.state.tables.food_logs.size} 筆飲食。
+          </p>
+          <button className="link-btn" disabled={busy} onClick={exportNow}>
+            先下載目前的備份
+          </button>
           <p className="small">
             檔案內容：{pending.counts.exercises} 個動作、{pending.counts.sessions} 次訓練、{pending.counts.sets} 組、
             {pending.counts.body_metrics} 筆身體量測、{pending.counts.food_logs} 筆飲食。
           </p>
           <div className="row gap">
-            <button className="grow ghost" disabled={busy} onClick={() => setPending(null)}>取消</button>
-            <button className="danger grow" disabled={busy} onClick={restore}>{busy ? '還原中…' : '刪除並還原'}</button>
+            <button className="grow ghost" disabled={busy} onClick={() => setPending(null)}>
+              取消
+            </button>
+            <button className="danger grow" disabled={busy || status.pending > 0 || status.offline || status.syncing} onClick={restore}>
+              {busy ? '還原中…' : '刪除並還原'}
+            </button>
           </div>
         </Sheet>
       )}
@@ -365,18 +474,34 @@ function Account({ email }: { email: string }) {
     <section className="card">
       <h2>同步與帳號</h2>
       <p className="small">
-        {status.offline ? '離線中，修改會在連線後自動送出。' : status.syncing ? '同步中…' : status.pending ? `${status.pending} 筆修改等待送出` : '已同步'}
-        {status.lastSync && <span className="muted">（上次同步 {new Date(status.lastSync).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}）</span>}
+        {status.offline
+          ? '離線中，修改會在連線後自動送出。'
+          : status.syncing
+            ? '同步中…'
+            : status.pending
+              ? `${status.pending} 筆修改等待送出`
+              : '已同步'}
+        {status.lastSync && (
+          <span className="muted">
+            （上次同步 {new Date(status.lastSync).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}）
+          </span>
+        )}
       </p>
       {status.error && (
         <p className="error small">
           有一筆修改被伺服器拒絕，已改回伺服器上的資料：{status.error}{' '}
-          <button className="link-btn" onClick={() => store.clearError()}>知道了</button>
+          <button className="link-btn" onClick={() => store.clearError()}>
+            知道了
+          </button>
         </p>
       )}
       <div className="row gap">
-        <button className="grow ghost" onClick={() => void store.sync()}>立即同步</button>
-        <button className="grow ghost" onClick={signOut}>登出</button>
+        <button className="grow ghost" onClick={() => void store.sync()}>
+          立即同步
+        </button>
+        <button className="grow ghost" onClick={signOut}>
+          登出
+        </button>
       </div>
       <p className="muted small">{email}</p>
     </section>
@@ -386,8 +511,12 @@ function Account({ email }: { email: string }) {
 function Order({ onMove, first, last }: { onMove: (d: -1 | 1) => void; first: boolean; last: boolean }) {
   return (
     <span className="order">
-      <button aria-label="上移" disabled={first} onClick={() => onMove(-1)}>↑</button>
-      <button aria-label="下移" disabled={last} onClick={() => onMove(1)}>↓</button>
+      <button aria-label="上移" disabled={first} onClick={() => onMove(-1)}>
+        ↑
+      </button>
+      <button aria-label="下移" disabled={last} onClick={() => onMove(1)}>
+        ↓
+      </button>
     </span>
   )
 }

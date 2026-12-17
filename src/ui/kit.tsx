@@ -10,7 +10,7 @@ const trim = (n: number) => String(Math.round(n * 100) / 100)
 /** 重量：輔助為負數；含體重的動作 0 kg 顯示為「自重」 */
 export function fmtKg(kg: number | null, bwFactor = 0): string {
   if (kg === null) return '—'
-  if (bwFactor > 0) return kg === 0 ? '自重' : kg < 0 ? `輔助 ${trim(-kg)}` : `+${trim(kg)} kg`
+  if (bwFactor > 0) return kg === 0 ? '自重' : kg < 0 ? `輔助 ${trim(-kg)} kg` : `+${trim(kg)} kg`
   return `${trim(kg)} kg`
 }
 
@@ -54,10 +54,12 @@ export function Stepper(props: {
   suffix?: string
   allowEmpty?: boolean
   compact?: boolean
+  integer?: boolean
+  field?: string
 }) {
   const { value, onChange, step = 1, min = -Infinity, max = Infinity, label, suffix, allowEmpty, compact } = props
   const [text, setText] = useState<string | null>(null)
-  const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v * 100) / 100))
+  const clamp = (v: number) => Math.min(max, Math.max(min, props.integer ? Math.round(v) : Math.round(v * 100) / 100))
   const commit = () => {
     if (text === null) return
     const t = text.trim()
@@ -68,16 +70,24 @@ export function Stepper(props: {
   return (
     <div className={`stepper${compact ? ' compact' : ''}`}>
       {label && <span className="stepper-label">{label}</span>}
-      <button type="button" aria-label="減少" onClick={() => onChange(clamp((value ?? 0) - step))}>−</button>
+      <button type="button" aria-label="減少" onClick={() => onChange(clamp((value ?? 0) - step))}>
+        −
+      </button>
       <input
-        inputMode="decimal"
+        aria-label={props.field ?? label}
+        inputMode={props.integer ? 'numeric' : 'decimal'}
         value={text ?? (value === null ? '' : String(value))}
-        onFocus={(e) => { setText(value === null ? '' : String(value)); e.target.select() }}
+        onFocus={(e) => {
+          setText(value === null ? '' : String(value))
+          e.target.select()
+        }}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
       />
-      <button type="button" aria-label="增加" onClick={() => onChange(clamp((value ?? 0) + step))}>＋</button>
+      <button type="button" aria-label="增加" onClick={() => onChange(clamp((value ?? 0) + step))}>
+        ＋
+      </button>
       {suffix && <span className="stepper-suffix">{suffix}</span>}
     </div>
   )
@@ -96,7 +106,9 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       <div className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="row between">
           <h2>{title}</h2>
-          <button className="x" aria-label="關閉" onClick={onClose}>×</button>
+          <button className="x" aria-label="關閉" onClick={onClose}>
+            ×
+          </button>
         </div>
         {children}
       </div>
@@ -125,24 +137,46 @@ export function ToastHost() {
       clearTimeout(timer.current)
       timer.current = setTimeout(() => setMsg(null), t.undo ? 5000 : 2500)
     }
-    return () => { pushToast = () => {} }
+    return () => {
+      pushToast = () => {}
+    }
   }, [])
   if (!msg) return null
   return (
     <div className={`toast${msg.error ? ' err' : ''}`} role="status">
       {msg.text}
       {msg.undo && (
-        <button className="toast-undo" onClick={() => { msg.undo!(); setMsg(null) }}>復原</button>
+        <button
+          className="toast-undo"
+          onClick={() => {
+            msg.undo!()
+            setMsg(null)
+          }}
+        >
+          復原
+        </button>
       )}
     </div>
   )
 }
 
-export function Seg<T extends string | number>({ value, options, onChange, small }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; small?: boolean }) {
+export function Seg<T extends string | number>({
+  value,
+  options,
+  onChange,
+  small,
+}: {
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (v: T) => void
+  small?: boolean
+}) {
   return (
     <div className={`seg${small ? ' small' : ''}`}>
       {options.map((o) => (
-        <button key={String(o.value)} type="button" className={o.value === value ? 'on' : ''} onClick={() => onChange(o.value)}>{o.label}</button>
+        <button key={String(o.value)} type="button" className={o.value === value ? 'on' : ''} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
       ))}
     </div>
   )

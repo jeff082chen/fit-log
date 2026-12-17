@@ -5,7 +5,19 @@ import { createContext, useContext, useSyncExternalStore } from 'react'
 import type { DataState, Store, StoreStatus } from '../data/store'
 import type { FoodGap, FoodLog } from '../domain/nutrition'
 import type {
-  BodyMetric, Category, Cycle, CycleCredit, Entry, EntryLog, Exercise, ProgressionEvent, Routine, RoutineItem, Session, Settings, WorkSet,
+  BodyMetric,
+  Category,
+  Cycle,
+  CycleCredit,
+  Entry,
+  EntryLog,
+  Exercise,
+  ProgressionEvent,
+  Routine,
+  RoutineItem,
+  Session,
+  Settings,
+  WorkSet,
 } from '../domain/types'
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -91,11 +103,26 @@ export function derive(s: DataState): DB {
   const logsByExercise = new Map<string, EntryLog[]>()
   for (const l of logs) logsByExercise.set(l.entry.exercise_id, [...(logsByExercise.get(l.entry.exercise_id) ?? []), l])
   const db: DB = {
-    settings, categories, category, exercises, exercise, routines, routineItems, items,
+    settings,
+    categories,
+    category,
+    exercises,
+    exercise,
+    routines,
+    routineItems,
+    items,
     credits: rows<CycleCredit>(s, 'cycle_credits'),
     cycles: rows<Cycle>(s, 'cycles').sort((a, b) => a.start_date.localeCompare(b.start_date)),
-    sessions, session, entriesBySession, entry, setsByEntry, logs, logsByExercise,
-    events: rows<ProgressionEvent>(s, 'progression_events').sort((a, b) => a.date.localeCompare(b.date)),
+    sessions,
+    session,
+    entriesBySession,
+    entry,
+    setsByEntry,
+    logs,
+    logsByExercise,
+    events: rows<ProgressionEvent>(s, 'progression_events').sort(
+      (a, b) => a.date.localeCompare(b.date) || Date.parse(a.created_at ?? '') - Date.parse(b.created_at ?? ''),
+    ),
     body: rows<BodyMetric>(s, 'body_metrics')
       .map((b) => ({ ...b, weight: num(b.weight), body_fat_pct: num(b.body_fat_pct), smm: num(b.smm) }))
       .sort((a, b) => a.date.localeCompare(b.date)),
@@ -116,11 +143,17 @@ export function useStore(): Store {
 
 export function useDB(): DB {
   const store = useStore()
-  const state = useSyncExternalStore((fn) => store.subscribe(fn), () => store.state)
+  const state = useSyncExternalStore(
+    (fn) => store.subscribe(fn),
+    () => store.state,
+  )
   return derive(state)
 }
 
 export function useStatus(): StoreStatus {
   const store = useStore()
-  return useSyncExternalStore((fn) => store.subscribe(fn), () => store.status)
+  return useSyncExternalStore(
+    (fn) => store.subscribe(fn),
+    () => store.status,
+  )
 }

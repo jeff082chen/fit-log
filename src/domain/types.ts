@@ -91,6 +91,15 @@ export interface Session {
 export interface PlanSnapshot extends Plan {
   /** migrated＝由 v1 遷移時的設定推定 */
   source?: 'migrated'
+  category_id?: string
+  category_name?: string
+  selected_routine_id?: string | null
+  bw_factor?: number
+  unilateral?: boolean
+  bridge_set?: boolean
+  failure_blocks_increase?: boolean
+  /** 加入動作時所屬課表與其啟用中的必做項目。沒有快照的 v2.0 紀錄才回查現行課表。 */
+  routines?: { id: string; required: string[]; optional: boolean }[]
 }
 
 export interface Entry {
@@ -124,6 +133,7 @@ export interface WorkSet {
 export type EventKind = 'increase' | 'adjust' | 'adapted' | 'revert'
 
 export interface ProgressionEvent {
+  created_at?: string
   id: string
   exercise_id: string
   date: string

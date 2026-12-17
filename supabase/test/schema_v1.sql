@@ -4,8 +4,8 @@
 -- 個人設定：身高、出生日期、Cycle 目標、各類別動作清單
 create table if not exists public.settings (
   user_id uuid primary key default auth.uid() references auth.users on delete cascade,
-  height_cm numeric not null default 172,
-  birth_date date not null default '2002-08-02',
+  height_cm numeric not null default 180,
+  birth_date date not null default '1990-01-01',
   cycle_targets jsonb not null default '[
     {"item":"腿","target":2},{"item":"推","target":1},{"item":"拉","target":1},
     {"item":"背","target":2},{"item":"核心","target":2},{"item":"HIIT","target":1},
