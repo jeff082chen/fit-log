@@ -81,7 +81,7 @@ export function weeklySets(logs: EntryLog[], categoryOf: (exerciseId: string) =>
   const out = new Map<string, Map<string, number>>()
   for (const log of logs) {
     const cat = log.entry.plan?.category_id ?? categoryOf(log.entry.exercise_id)
-    const n = workingSetCount(log.sets)
+    const n = workingSetCount(log.sets.filter((s) => s.reps != null || s.seconds != null))
     if (!cat || n === 0) continue
     const wk = weekStart(log.date)
     const m = out.get(wk) ?? new Map<string, number>()

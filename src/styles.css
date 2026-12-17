@@ -1436,3 +1436,103 @@ input[type='date'] {
     width: 34px;
   }
 }
+
+.freq summary,
+.sheet summary,
+.nutrition-coverage summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  padding: 10px 0;
+}
+.freq .stats {
+  margin: 14px 0 2px;
+}
+.freq h2 {
+  margin: 0;
+}
+.freq .seg {
+  margin-top: 12px;
+}
+.freq .tbl th {
+  white-space: normal;
+}
+.food-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+.food-actions button {
+  margin: 0;
+  min-height: 44px;
+}
+.sheet textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.recents {
+  max-height: 27dvh;
+  overflow: auto;
+}
+.recents button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 4px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.recents small {
+  display: block;
+  color: var(--muted);
+}
+.preview-item {
+  padding: 12px;
+  background: var(--bg);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.preview-item label input {
+  max-width: 90px;
+}
+.preview-item label {
+  margin-top: 10px;
+}
+.food-detail,
+.recents,
+.food {
+  overflow-wrap: anywhere;
+}
+.nutrition-coverage {
+  margin-top: 12px;
+}
+.coverage-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 355px) {
+  .freq .tbl {
+    font-size: 12px;
+  }
+  .freq .tbl td,
+  .freq .tbl th {
+    padding-inline: 1px;
+  }
+}
+.freq-range {
+  display: block;
+  margin: 6px auto 0;
+  font-size: 14px;
+}

@@ -87,8 +87,7 @@ const MEAL_ORDER: Record<string, number> = { 早餐: 0, 午餐: 1, 點心: 2, �
 /** 未紀錄餐次的顯示名稱 */
 export const gapLabel = (m: Meal | null): string => m ?? '某一餐'
 
-const emptyNut = (): Record<NutrientKey, number> =>
-  Object.fromEntries(NUTRIENTS.map((n) => [n.key, 0])) as Record<NutrientKey, number>
+const emptyNut = (): Record<NutrientKey, number> => Object.fromEntries(NUTRIENTS.map((n) => [n.key, 0])) as Record<NutrientKey, number>
 
 /** 依日期加總（有飲食紀錄或未紀錄餐次的日子，日期遞增） */
 export function foodDays(foods: FoodLog[], gaps: FoodGap[] = []): DayNutrition[] {
@@ -124,11 +123,17 @@ export function macroPct(d: Pick<DayNutrition, 'sum' | 'unknown'>): { p: number;
 }
 
 /** 這些日子的平均（呼叫端只傳入完整紀錄的日子；沒紀錄的日子不當成 0） */
-export function avgDays(days: DayNutrition[]): { n: number; kcal: number; sum: Record<NutrientKey, number> } | null {
-  if (!days.length) return null
-  const sum = emptyNut()
-  for (const d of days) for (const { key } of NUTRIENTS) sum[key] += d.sum[key] / days.length
-  return { n: days.length, kcal: days.reduce((a, d) => a + d.kcal, 0) / days.length, sum }
+export function avgDays(days: DayNutrition[]) {
+  const valid = days.filter((d) => d.count > 0 && isComplete(d))
+  if (!valid.length) return null
+  const sum = {} as Record<NutrientKey, number | null>
+  const known = emptyNut()
+  for (const { key } of NUTRIENTS) {
+    const available = valid.filter((d) => !d.unknown[key])
+    known[key] = available.length
+    sum[key] = available.length ? available.reduce((a, d) => a + d.sum[key], 0) / available.length : null
+  }
+  return { n: valid.length, kcal: valid.reduce((a, d) => a + d.kcal, 0) / valid.length, sum, known }
 }
 
 /** 往前 window 天（含當天）內這些日子的平均熱量（呼叫端只傳入完整紀錄的日子） */
@@ -150,7 +155,7 @@ export function groupMeals(foods: FoodLog[]): { label: string; items: FoodLog[];
     g.kcal += f.kcal
   }
   const out = [...groups.values()].sort((a, b) => (MEAL_ORDER[a.label] ?? 9) - (MEAL_ORDER[b.label] ?? 9))
-  for (const g of out) g.items.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99') )
+  for (const g of out) g.items.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
   return out
 }
 
@@ -186,9 +191,19 @@ export function goalProgress(day: DayNutrition, goals: Partial<Record<GoalKey, n
     const v = value ?? 0
     const lower = value === null || unknown > 0 || !isComplete(day)
     const exact: GoalProgress['status'] =
-      g.kind === 'min' ? (v >= target ? 'ok' : 'under')
-      : g.kind === 'max' ? (v > target ? 'over' : 'ok')
-      : v < target * 0.9 ? 'under' : v > target * 1.1 ? 'over' : 'ok'
+      g.kind === 'min'
+        ? v >= target
+          ? 'ok'
+          : 'under'
+        : g.kind === 'max'
+          ? v > target
+            ? 'over'
+            : 'ok'
+          : v < target * 0.9
+            ? 'under'
+            : v > target * 1.1
+              ? 'over'
+              : 'ok'
     // 只知道下限時：實際值可能更高，只有「至少已達成」與「已超過」是確定的
     const status = !lower ? exact : (g.kind === 'min' && exact === 'ok') || exact === 'over' ? exact : 'unknown'
     out.push({ ...g, target, value, partial: lower && value !== null, status })

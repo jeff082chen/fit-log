@@ -1,3 +1,4 @@
+import Frequency from './Frequency'
 // 進度：每週各部位正式組數、所有動作的狀態；點進動作看詳細
 
 import { useState } from 'react'
@@ -38,6 +39,7 @@ export default function Progress({ onOpenExercise }: { onOpenExercise: (id: stri
   const display = entries.filter((x) => filter === 'all' || (filter === 'review' ? x.review : x.ex.active && x.ex.next_weight !== null))
   return (
     <div className="page">
+      <Frequency />
       <div className="card">
         <h2>每週重訓組數</h2>
         {cats.length ? (

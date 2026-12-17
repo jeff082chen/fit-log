@@ -68,12 +68,12 @@ export default function ExerciseDetail({ id, onBack, onOpenSession }: { id: stri
             {ex.next_weight !== null && (
               <p className="hint est">
                 {db.settings.bridge_set && ex.sets > 1 ? '第 1 組銜接，其餘' : '全部'}用 {fmtKg(ex.next_weight, ex.bw_factor)}
-                ，做過的新重量組都達到 {ex.rep_lo} {unit}就完成適應。
+                ，須做滿預定的新重量組，每組都達到 {ex.rep_lo} {unit}就完成適應。
               </p>
             )}
             {v.kind === 'revert' && (
               <div className="hint warn row between">
-                <span>新重量連續兩次低於下限，建議退回 {fmtKg(v.plan.weight, ex.bw_factor)}</span>
+                <span>兩次完整嘗試都有新重量組低於下限，建議退回 {fmtKg(v.plan.weight, ex.bw_factor)}</span>
                 <button className="link-btn" onClick={() => applyVerdict(store, db, ex, 'revert', v.plan, logs.at(-1)?.entry.id ?? null)}>
                   退回
                 </button>

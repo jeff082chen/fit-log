@@ -84,6 +84,18 @@ export const supabaseBackend: Backend = {
   async send(op: Op): Promise<void> {
     switch (op.kind) {
       case 'upsert': {
+        if (op.table === 'food_gaps') {
+          for (const row of op.rows) {
+            const { date, meal } = row
+            // 同日同餐已有標記時保留舊備註。查回該筆後才認定重送成功。
+            const res = await supabase.from('food_gaps').insert({ date, meal })
+            if (res.error?.code === '23505') {
+              const q = supabase.from('food_gaps').select('id').eq('date', date)
+              await check((meal == null ? q.is('meal', null) : q.eq('meal', meal)).single())
+            } else if (res.error) throw classify(res.error, res.status)
+          }
+          return
+        }
         if (op.table === 'food_logs') {
           const local = op.rows.filter((r) => isLocalFood('food_logs', r.id))
           const known = op.rows.filter((r) => !isLocalFood('food_logs', r.id))
@@ -103,6 +115,16 @@ export const supabaseBackend: Backend = {
         return
       }
       case 'delete': {
+        if (op.table === 'food_gaps') {
+          for (const id of op.ids) {
+            if (typeof id === 'string' && id.startsWith('gap:')) {
+              const [, date, meal] = id.split(':')
+              const q = supabase.from('food_gaps').delete().eq('date', date)
+              await check(meal ? q.eq('meal', meal) : q.is('meal', null))
+            } else await check(supabase.from('food_gaps').delete().eq('id', id))
+          }
+          return
+        }
         const local = op.ids.filter((id) => isLocalFood(op.table, id)).map(clientIdOf)
         const ids = op.ids.filter((id) => !isLocalFood(op.table, id))
         if (local.length) await check(supabase.from(op.table).delete().in('client_id', local))

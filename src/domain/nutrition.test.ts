@@ -1,11 +1,35 @@
+import { copyDraft, parseDraft, scaleDraft, prepareMeal, draftIssues, recentFoods } from './foodDraft'
 import { describe, expect, it } from 'vitest'
 import { analyzeBody, ageAt } from './body'
 import { addDays, avgDays, foodDays, gapLabel, goalProgress, groupMeals, isComplete, macroPct, rollingKcal, type FoodLog } from './nutrition'
 
-const F = (id: number, date: string, kcal: number, p: number | null, f: number | null, c: number | null, extra: Partial<FoodLog> = {}): FoodLog => ({
-  id, date, time: null, meal: null, item: `x${id}`, amount: null, kcal,
-  protein_g: p, fat_g: f, sat_fat_g: null, carbs_g: c, sugar_g: null, fiber_g: null, sodium_mg: null,
-  extra: {}, source: '估算', note: null, ...extra,
+const F = (
+  id: number,
+  date: string,
+  kcal: number,
+  p: number | null,
+  f: number | null,
+  c: number | null,
+  extra: Partial<FoodLog> = {},
+): FoodLog => ({
+  id,
+  date,
+  time: null,
+  meal: null,
+  item: `x${id}`,
+  amount: null,
+  kcal,
+  protein_g: p,
+  fat_g: f,
+  sat_fat_g: null,
+  carbs_g: c,
+  sugar_g: null,
+  fiber_g: null,
+  sodium_mg: null,
+  extra: {},
+  source: '估算',
+  note: null,
+  ...extra,
 })
 
 describe('身體組成', () => {
@@ -54,10 +78,7 @@ describe('飲食', () => {
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28')
   })
   it('目標：min／near／max 判斷與缺資料', () => {
-    const [d] = foodDays([
-      F(1, 'd', 1900, 120, 80, 150, { sugar_g: 30, sodium_mg: 2500 }),
-      F(2, 'd', 100, 5, null, 10),
-    ])
+    const [d] = foodDays([F(1, 'd', 1900, 120, 80, 150, { sugar_g: 30, sodium_mg: 2500 }), F(2, 'd', 100, 5, null, 10)])
     const g = goalProgress(d, { kcal: 2200, protein_g: 120, fat_g: 60, carbs_g: 0, fiber_g: 25, sugar_g: 25, sodium_mg: 2300 })
     const by = Object.fromEntries(g.map((x) => [x.key, x]))
     expect(g.map((x) => x.key)).toEqual(['kcal', 'protein_g', 'fat_g', 'fiber_g', 'sugar_g', 'sodium_mg'])
@@ -69,10 +90,18 @@ describe('飲食', () => {
     expect(by.sodium_mg).toMatchObject({ value: 2500, status: 'over' })
   })
   it('未紀錄餐次：日子標為不完整；目標只判斷確定的結果', () => {
-    const d = foodDays([F(1, '2026-12-02', 800, 40, 20, 100)], [
-      { id: 1, date: '2026-12-02', meal: '晚餐', note: null }, { id: 2, date: '2026-12-02', meal: '早餐', note: null }, { id: 3, date: '2026-12-01', meal: null, note: '聚餐' },
+    const d = foodDays(
+      [F(1, '2026-12-02', 800, 40, 20, 100)],
+      [
+        { id: 1, date: '2026-12-02', meal: '晚餐', note: null },
+        { id: 2, date: '2026-12-02', meal: '早餐', note: null },
+        { id: 3, date: '2026-12-01', meal: null, note: '聚餐' },
+      ],
+    )
+    expect(d.map((x) => [x.date, x.count, isComplete(x)])).toEqual([
+      ['2026-12-01', 0, false],
+      ['2026-12-02', 1, false],
     ])
-    expect(d.map((x) => [x.date, x.count, isComplete(x)])).toEqual([['2026-12-01', 0, false], ['2026-12-02', 1, false]])
     expect(d[1].gaps).toEqual(['早餐', '晚餐'])
     expect(gapLabel(null)).toBe('某一餐')
     const [e] = foodDays([F(1, 'd', 1500, 130, 20, 300)], [{ id: 1, date: 'd', meal: '晚餐', note: null }])
@@ -81,5 +110,55 @@ describe('飲食', () => {
     expect(by.protein_g).toMatchObject({ status: 'ok', partial: true })
     expect(by.fat_g.status).toBe('unknown')
     expect(by.carbs_g.status).toBe('over')
+  })
+})
+
+describe('飲食資料品質', () => {
+  it('按營養素分開使用有效日，保留真正的零，漏記日全排除', () => {
+    const days = foodDays(
+      [F(1, 'd1', 520, 50, null, 40), F(2, 'd1', 100, null, 1, 10), F(3, 'd2', 200, 0, null, 20), F(4, 'd3', 250, 80, 12, 40)],
+      [{ id: 1, date: 'd3', meal: null, note: null }],
+    )
+    expect(avgDays(days)).toMatchObject({
+      n: 2,
+      kcal: 410,
+      known: { protein_g: 1, carbs_g: 2, fat_g: 0 },
+      sum: { protein_g: 0, carbs_g: 35, fat_g: null },
+    })
+  })
+  const row = {
+    item: ' 豆漿 ',
+    amount: '400 ml',
+    source: '標示',
+    kcal: 200,
+    protein_g: 16,
+    fat_g: 6,
+    carbs_g: 18,
+    confidence: '高',
+    id: 7,
+    user_id: 'skip',
+  }
+  it('草稿只接受白名單，保留未知值，不帶入帳號和主鍵', () => {
+    const x = parseDraft('```json\n' + JSON.stringify([row]) + '\n```')[0]
+    expect(x).toMatchObject({ item: '豆漿', fiber_g: null, extra: { portion_confidence: '高' } })
+    expect(x).not.toHaveProperty('user_id')
+    expect(x).not.toHaveProperty('id')
+    expect(prepareMeal([x], 'd1', '早餐', null)[0].meal).toBe('早餐')
+    expect(draftIssues(x)).toEqual([])
+  })
+  it('來源、數字與份量不合法時整批拒絕', () => {
+    for (const bad of [{ source: 'AI' }, { kcal: null }, { protein_g: -1 }, { kcal: '200 kcal' }, { amount: '' }]) {
+      expect(() => parseDraft(JSON.stringify([row, { ...row, ...bad }]))).toThrow()
+    }
+    expect(() => parseDraft('非 JSON')).toThrow()
+  })
+  it('調整份量不改原值，額外營養素同步換算；低信心與熱量異常提示', () => {
+    const f = F(1, 'd1', 200, 12, 4, 10, { extra: { calcium_mg: 300, portion_confidence: '低' } })
+    const v = scaleDraft(copyDraft(f), 0.5)
+    expect(v).toMatchObject({ kcal: 100, protein_g: 6, fiber_g: null, extra: { calcium_mg: 150 } })
+    expect(f.extra.calcium_mg).toBe(300)
+    expect(draftIssues({ ...v, kcal: 500 })).toHaveLength(2)
+    expect(() => scaleDraft(v, 0)).toThrow()
+    expect(recentFoods([f, { ...f, date: 'd2' }])[0].date).toBe('d2')
   })
 })

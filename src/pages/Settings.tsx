@@ -373,7 +373,9 @@ function Rules({ db }: { db: DB }) {
         <input type="checkbox" checked={s.bridge_set} onChange={(e) => saveSettings(store, { bridge_set: e.target.checked })} />
         加重後第一組先用原重量（銜接組）
       </label>
-      <p className="muted small">加重後的適應期，第 1 組用原重量、其餘用新重量；新重量的組都做到範圍下限就完成適應。</p>
+      <p className="muted small">
+        嚴格適應模式需做滿預定的新重量組，且每組達下限。少做不算失敗。啟用銜接且多於一組時，首組用原重量，不列入判斷。
+      </p>
     </section>
   )
 }

@@ -377,16 +377,23 @@ function ExerciseCard({ entry, ex, first, last, onOpen }: { entry: Entry; ex: Ex
       </button>
       {prior.kind === 'revert' && !logged.length && (
         <div className="hint warn row between">
-          <span>新重量連續兩次低於下限，建議退回 {fmtKg(plan.weight, ex.bw_factor)}</span>
+          <span>兩次完整嘗試都有新重量組低於下限，建議退回 {fmtKg(plan.weight, ex.bw_factor)}</span>
           <button className="link-btn" onClick={() => applyVerdict(store, db, ex, 'revert', prior.plan, entry.id)}>
             退回
           </button>
         </div>
       )}
       {editPlan && <PlanEditor ex={ex} entryId={entry.id} onDone={() => setEditPlan(false)} />}
+      {plan.next_weight !== null && (
+        <div className="small muted">
+          嚴格適應 · 新重量要做滿 {newWeightSets(plan, { bridge_set: entry.plan?.bridge_set ?? opt.bridge_set })} 組，每組至少 {plan.rep_lo}{' '}
+          {unitOf(ex.measure)}。少做不計失敗。
+        </div>
+      )}
       {prev && (
         <p className="last-performance">
-          上次 {fmtDate(prev.date)}{' · '}
+          上次 {fmtDate(prev.date)}
+          {' · '}
           {prev.sets
             .filter((x) => x.kind === 'working')
             .map((x) => SIDE_LABEL[x.side] + (x.kg ?? '—') + '×' + (valueOf(x, ex.measure) ?? '—') + (x.failure ? '!' : ''))
@@ -684,7 +691,14 @@ export function CreateExercise({
             <input type="checkbox" checked={uni} onChange={(e) => setUni(e.target.checked)} />
             單邊（每組分左右記錄，建立後不建議修改）
           </label>
-          <Stepper signed={f > 0} label={f > 0 ? '起始負重（輔助填負數）' : '起始重量'} value={weight} step={1} onChange={setWeight} suffix="kg" />
+          <Stepper
+            signed={f > 0}
+            label={f > 0 ? '起始負重（輔助填負數）' : '起始重量'}
+            value={weight}
+            step={1}
+            onChange={setWeight}
+            suffix="kg"
+          />
           <p className="small muted">
             組數與範圍先帶入{' '}
             {fmtPlan({ ...newExerciseFields({ measure, bw_factor: f, unilateral: uni, weight }), next_weight: null }, { measure, bw_factor: f })}
@@ -793,12 +807,12 @@ function Summary({ db, sessionId, onBack, onDone }: { db: DB; sessionId: string;
             )}
             {v.kind === 'adapted' && (
               <p className="hint ok">
-                新重量完成 {Math.min(tried, target)}/{target} 組，已做的都達下限。結束後改為全部使用 {fmtKg(v.plan.weight, ex.bw_factor)}。
+                新重量完成 {Math.min(tried, target)}/{target} 組，全部預定組已達下限。結束後改為全部使用 {fmtKg(v.plan.weight, ex.bw_factor)}。
               </p>
             )}
             {v.kind === 'revert' && (
               <div className="hint warn row between">
-                <span>新重量連續兩次低於下限，建議退回 {fmtKg(v.plan.weight, ex.bw_factor)}</span>
+                <span>兩次完整嘗試都有新重量組低於下限，建議退回 {fmtKg(v.plan.weight, ex.bw_factor)}</span>
                 <button className="link-btn" onClick={() => applyVerdict(store, db, ex, 'revert', v.plan, e.id, session.date)}>
                   退回
                 </button>

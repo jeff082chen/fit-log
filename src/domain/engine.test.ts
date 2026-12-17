@@ -1,3 +1,4 @@
+import { frequency, cycleLengths } from './frequency'
 import { describe, expect, it } from 'vitest'
 import { progressNote, adjustPlan, achievement, evaluate, plannedKg, prefill } from './engine'
 import { estimateValue } from './estimate'
@@ -248,7 +249,7 @@ describe('適應期', () => {
       plan: { ...planOf(e), weight: 26, next_weight: null },
     })
   })
-  it('只做了一組 W′ 也照常判斷', () => {
+  it('預定兩組 W′ 只做一組，不完成適應', () => {
     expect(
       evaluate(
         e,
@@ -260,7 +261,7 @@ describe('適應期', () => {
         ],
         opt,
       ).kind,
-    ).toBe('adapted')
+    ).toBe('maintain')
   })
   it('連續兩次 W′ 低於下限 → 建議退回；中間全做 W 的那次不打斷也不累積', () => {
     const h1 = log(e, 'd1', [
@@ -895,5 +896,104 @@ describe('計畫與實績分離', () => {
     expect(estimateValue(e, [h], 24, 26, 70)).toBeNull()
     const u = ex({ unilateral: true })
     expect(estimateValue(u, [log(u, 'd1', [[26, 10, false, 'left']])], 24, 26, 70)).toBeNull()
+  })
+})
+
+describe('嚴格適應模式', () => {
+  const e = ex({ next_weight: 26 })
+  const full = log(e, 'd1', [
+    [24, 12],
+    [26, 8],
+    [26, 10],
+  ])
+  it('少做、熱身或未知值都不累積也不中斷失敗', () => {
+    for (const partial of [
+      log(e, 'd2', [
+        [24, 12],
+        [26, 7],
+      ]),
+      log(e, 'd2', [
+        [26, 12, false, 'both', 'warmup'],
+        [26, 9],
+      ]),
+      log(e, 'd2', [
+        [26, null],
+        [26, 11],
+      ]),
+    ]) {
+      expect(evaluate(e, [full, partial], opt).kind).toBe('maintain')
+      expect(evaluate(e, [partial, full], opt).kind).toBe('maintain')
+      expect(evaluate(e, [full, partial, full], opt).kind).toBe('revert')
+    }
+  })
+  it('完整成功才中斷失敗，附加組不參與', () => {
+    const success = log(e, 'd2', [
+      [24, 10],
+      [26, 9],
+      [26, 10],
+      [26, 6],
+    ])
+    expect(evaluate(e, [full, success], opt).kind).toBe('adapted')
+    expect(evaluate(e, [full, success, full], opt).kind).toBe('maintain')
+  })
+  it('按當次銜接設定計算，關閉時全部組都要做滿', () => {
+    const h = log(e, 'd1', [
+      [26, 11],
+      [26, 10],
+    ])
+    h.entry.plan!.bridge_set = false
+    expect(progressNote(e, [h], opt)).toContain('2/3')
+    expect(evaluate(e, [h], opt).kind).toBe('maintain')
+    h.entry.plan!.bridge_set = true
+    expect(evaluate(e, [h], { ...opt, bridge_set: false }).kind).toBe('adapted')
+  })
+  it('兩側都只做完一組不算兩組', () => {
+    const u = ex({ unilateral: true, next_weight: 26 })
+    expect(
+      evaluate(
+        u,
+        [
+          log(u, 'd1', [
+            [26, 11, false, 'left'],
+            [26, 11, false, 'right'],
+          ]),
+        ],
+        opt,
+      ).kind,
+    ).toBe('maintain')
+  })
+})
+
+describe('滾動訓練頻率', () => {
+  it('窗口含首尾，單日多場和有氧去重，缺數值只保留出席', () => {
+    const e = ex(),
+      c = ex({ id: 'cardio', measure: 'cardio' }),
+      map = new Map([
+        [e.id, e],
+        [c.id, c],
+      ])
+    const logs = [
+      log(e, '2026-12-03', [[24, 12]]),
+      log(e, '2026-12-04', [[24, 11]]),
+      log(e, '2026-12-04', [[24, 10]]),
+      log(c, '2026-12-04', [[null, null]]),
+      log(e, '2026-12-10', [[20, 10, false, 'both', 'warmup']]),
+      log(e, '2026-12-16', [[null, null]]),
+      log(e, '2026-12-17', [[12, 12, false, 'left']]),
+      log(e, '2026-12-18', [[24, 12]]),
+    ]
+    const { current, previous } = frequency(logs, map, '2026-12-17', 14)
+    expect(current).toMatchObject({ days: 3, strength: 3, cardio: 1, sets: 2, placeholders: 1, from: '2026-12-04' })
+    expect(previous).toMatchObject({ days: 1, sets: 1, to: '2026-12-03' })
+    expect(current.byCategory.get('c')?.days.size).toBe(3)
+    expect(frequency(logs, map, '2026-12-17', 7).current.days).toBe(2)
+    expect(frequency(logs, map, '2026-12-17', 28).current.sets).toBe(3)
+  })
+  it('輪長包含首尾日，未達標或手動中止的輪不納入平均', () => {
+    const statuses = cycleStatuses(
+      ['01', '04', '05'].map((d) => ({ id: d, start_date: '2026-12-' + d, targets: { r: 1 } })),
+      new Map([['2026-12-03', new Set(['r'])]]),
+    )
+    expect(cycleLengths(statuses, '2026-12-09')).toEqual({ mean: 3, n: 1, elapsed: 5 })
   })
 })

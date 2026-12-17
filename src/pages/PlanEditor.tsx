@@ -119,7 +119,7 @@ export default function PlanEditor({ ex, entryId, onDone }: { ex: Exercise; entr
           新計畫：{fmtPlan(preview.plan, ex)}
           {preview.plan.next_weight !== null &&
             plan.next_weight === null &&
-            (db.settings.bridge_set && v.sets > 1 ? '（第一組先用原重量，其餘用新重量）' : '（所有組用新重量，做到下限即完成適應）')}
+            (db.settings.bridge_set && v.sets > 1 ? '（首組銜接，剩餘新重量組須做滿且皆達下限）' : '（所有組用新重量，須做滿且皆達下限）')}
         </p>
       )}
       <div className="row gap">

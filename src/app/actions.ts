@@ -409,3 +409,20 @@ export function deleteFood(store: Store, id: number | string) {
 export function saveSettings(store: Store, patch: Partial<Settings>) {
   store.dispatch({ kind: 'settings', patch })
 }
+
+/** 一餐以單次多列寫入，各列有獨立 client_id 可安全重送。 */
+export function saveMeal(store: Store, foods: FoodInput[]) {
+  if (!foods.length) return
+  store.dispatch({
+    kind: 'upsert',
+    table: 'food_logs',
+    rows: foods.map((f) => ({ ...f, extra: f.extra ?? {}, id: LOCAL_FOOD_PREFIX + newId() })),
+  })
+}
+
+export function markGap(store: Store, date: string, meal: FoodLog['meal']) {
+  store.dispatch({ kind: 'upsert', table: 'food_gaps', rows: [{ id: 'gap:' + date + ':' + (meal ?? ''), date, meal, note: null }] })
+}
+export function resolveGap(store: Store, id: string | number) {
+  store.dispatch({ kind: 'delete', table: 'food_gaps', ids: [id] })
+}
