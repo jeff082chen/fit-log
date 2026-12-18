@@ -116,9 +116,9 @@ select r.name, (cur.targets->>r.id::text)::int as target,
        (select count(*) from days where days.routine_id = r.id and days.date >= cur.start_date) as done
 from cur join routines r on cur.targets ? r.id::text where r.user_id=:uid order by r.sort;
 
--- 9. 各部位距上次訓練的天數（任何正式組都算）
+-- 9. 各部位距上次訓練的天數（任何正式組都算，含有氧，與 App 一致）
 select category, max(date) as last_date, (:to)::date - max(date) as days_ago
-from set_log where user_id = :uid and date<=:to and kind = 'working' and measure <> 'cardio'
+from set_log where user_id = :uid and date<=:to and kind = 'working'
 group by category order by last_date;
 
 -- 10. 最近三個完整曆月。:to 為報告月末
@@ -158,10 +158,12 @@ order by l.exercise,l.date,s.started_at,l.entry_id,l.idx,l.side;
 ## 判讀規則
 
 - **已達標**：累積期（`plan_next_weight` 為 null）計畫重量下至少 S 組（`n_at_plan` ≥ `plan_sets`，單邊為兩倍且左右組序相符）、每側前 S 組都達上限，且最後一組沒有力竭（`failure_blocks_increase` 開啟時）。動作目前計畫仍等於那次的計畫，代表使用者還沒調整。額外組不得影響這個判斷，核對逐組值和末組力竭，不能只看 all_top。
-- **適應中**：`plan_next_weight` 不為 null。用原重量 W 做的正式組標為 `is_bridge`（計畫上只有第 1 組；`bridge_set` 關閉時沒有銜接組）。
+- **適應中**：`plan_next_weight` 不為 null。計畫上只有第 1 組是用原重量 W 的銜接組，銜接開關關閉時沒有銜接組。`set_log.is_bridge` 只看「kg 等於 W 且有 next_weight」，不看銜接開關，關閉時仍可能把用 W 做的組標成 true；判斷是否有銜接組要看當次 `entries.plan->>'bridge_set'`（缺時回查 `settings.bridge_set`），不要只靠 `is_bridge`。
 - `failure = true` 是使用者主觀判斷的力竭，不是失敗。熱身組（`kind = 'warmup'`）不計入任何統計。
 - 改版前的資料裡，有些日子只記了「做了哪個類別」或有氧而沒有細節，遷移後是一筆 `plan` 為 null、各值為 null 的正式組；僅計出席與舊制課表，不計入可確認的重訓組數。
-- 有效負重只用於比較訓練量；進步看同一動作的 kg 與次數，不要算 e1RM。
+- 有效負重只用於比較訓練量；進步看同一動作的 kg 與次數。不計算 e1RM，也不當作次要參考。
+- **停滯**：累積期同一份計畫（重量、組數、次數範圍都相同）最近連續 3 次完整嘗試（每側在計畫重量下做滿前 S 組），計入組的總次數（計秒動作為總秒數）沒有任何一次高於這 3 次中的第一次，且其間沒有達標。少於 3 次完整嘗試不判斷。
+- `entries.plan->>'source' = 'migrated'` 表示該計畫快照是 v1 遷移時推定的，可能和實際使用的重量不同；引用這類計畫時標明「舊計畫推定」，判斷以實際組別數值為準。
 - 嚴格適應以當次 bridge_set（缺時回查設定）決定預定新重量組數。銜接且 S>1 取 S−1，其他取 S。只取每側前 N 組新重量，須做滿、左右同序且有完整數值才判斷。全部達下限通過。同計畫兩次完整嘗試各有組未達下限才建議退回，未完整嘗試跳過。歷史以事件為準。
 - 第 6 個查詢中 missing_meals 有值則排除整天，items 無值且無漏記表示無紀錄。partial 內的營養素只有已知下限，全缺為未知。逐營養素只以該欄完整的合格日計平均及達標率。列出分母及來源，估算熱量占比取合格日 estimated_kcal 合計除以合格日 kcal 合計。蛋白質 g/kg 用當天或之前最近一次的體重。
 - 只有零星量測時列實際變化，不下趨勢結論。單次 BIA 變化不等於真實組織增減。
@@ -170,7 +172,7 @@ order by l.exercise,l.date,s.started_at,l.entry_id,l.idx,l.side;
 
 用繁體中文，列出台北查詢時間與分析日期，以最多三個發現總結（這個月練了什麼、有什麼進步、需要注意什麼），再依序：
 
-1. **訓練**：列最近三個完整曆月的訓練天數和週均頻率、各類別正式組數（和前一期比）、本期已達標而還沒調整的動作、加重與適應完成、建議退回或停滯（同計畫三次以上沒有進展）的動作。
+1. **訓練**：列最近三個完整曆月的訓練天數和週均頻率、各類別正式組數（和前一期比）、本期已達標而還沒調整的動作、加重與適應完成、建議退回或停滯（定義見判讀規則）的動作。
 2. **Cycle**：截至報告月末的各課表進度、各類別距上次訓練天數、已完成輪平均長度與樣本數。每項先封頂再加總，未完成輪不混入平均。
 3. **身體組成**：最近一次數值與期間變化。
 4. **飲食**：各營養素有效天數、平均熱量與三大營養素、蛋白質 g/kg、和目標的差距。

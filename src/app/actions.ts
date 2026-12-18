@@ -9,6 +9,7 @@ import type { FoodLog } from '../domain/nutrition'
 import {
   planOf,
   type BodyMetric,
+  type Category,
   type Entry,
   type EventKind,
   type Exercise,
@@ -301,6 +302,11 @@ export function deleteCategory(store: Store, id: string) {
   store.dispatch({ kind: 'delete', table: 'categories', ids: [id] })
 }
 
+/** 復原刪除的類別：以原 id、名稱與排序重新寫入。 */
+export function restoreCategory(store: Store, c: Category) {
+  store.dispatch({ kind: 'upsert', table: 'categories', rows: [asRow({ id: c.id, name: c.name, sort: c.sort })] })
+}
+
 export function createRoutine(store: Store, db: DB, name: string): string {
   const id = newId()
   const sort = Math.max(0, ...db.routines.map((r) => r.sort)) + 1
@@ -420,8 +426,8 @@ export function saveMeal(store: Store, foods: FoodInput[]) {
   })
 }
 
-export function markGap(store: Store, date: string, meal: FoodLog['meal']) {
-  store.dispatch({ kind: 'upsert', table: 'food_gaps', rows: [{ id: 'gap:' + date + ':' + (meal ?? ''), date, meal, note: null }] })
+export function markGap(store: Store, date: string, meal: FoodLog['meal'], note: string | null = null) {
+  store.dispatch({ kind: 'upsert', table: 'food_gaps', rows: [{ id: 'gap:' + date + ':' + (meal ?? ''), date, meal, note }] })
 }
 export function resolveGap(store: Store, id: string | number) {
   store.dispatch({ kind: 'delete', table: 'food_gaps', ids: [id] })

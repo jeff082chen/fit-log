@@ -10,12 +10,12 @@
 - `exported_at`：匯出時間（ISO 8601，UTC）。
 - `_guide`：本說明全文。
 - `settings`：一個物件；其餘欄位都是陣列，一個元素是一列。
-- 日期欄位（`date`、`start_date`、`birth_date`、`routines_from`）是使用者所在時區（台灣）的日曆日 `YYYY-MM-DD`；`*_at` 欄位是 UTC 時間戳。
+- 日期欄位（`date`、`start_date`、`birth_date`、`routines_from`）是記錄裝置當地時區的日曆日 `YYYY-MM-DD`（使用者在台灣時即台灣日期；月報以台北日期劃分月份）；`*_at` 欄位是 UTC 時間戳。
 - 數值為 `null` 代表「沒有記錄或不知道」，不是 0。
 
 ## 表與欄位
 
-**settings**：`height_cm` 身高；`birth_date` 生日；`nutrition_targets` 每日飲食目標（鍵為 `kcal`、`protein_g`、`fat_g`、`carbs_g`、`fiber_g`、`sugar_g`、`sodium_mg` 等，沒有的鍵＝沒設目標）；`failure_blocks_increase` 最後一組力竭時不算達標；`bridge_set` 加重後第一組先用原重量（銜接組）；`routines_from` 課表規則的生效日（之前的日子只看 `cycle_credits`）。
+**settings**：`height_cm` 身高；`birth_date` 生日；`nutrition_targets` 每日飲食目標（鍵為 `kcal`、`protein_g`、`fat_g`、`sat_fat_g`、`carbs_g`、`fiber_g`、`sugar_g`、`sodium_mg`，沒有的鍵＝沒設目標）；`failure_blocks_increase` 最後一組力竭時不算達標；`bridge_set` 加重後第一組先用原重量（銜接組）；`routines_from` 課表規則的生效日（之前的日子只看 `cycle_credits`）。
 
 **categories**（類別／部位）：`id`、`name`、`sort`。只用於分組、每週各部位組數、「距上次訓練幾天」。
 
@@ -39,7 +39,7 @@
 
 **entries**（某次訓練中的一個動作）：`session_id`、`exercise_id`、`position`、`plan`（計畫快照，包含 exercises 的計畫欄位）、`note`。
 
-新紀錄的 `plan` 同時保存類別 ID 與名稱、體重係數、單邊、銜接與力竭設定。每個 `routines[]` 有課表 id、當時啟用的必做動作 ID 陣列 required、此動作是否選做 optional。selected_routine_id 只代表帶入來源。優先用當時規則判斷當日完成狀態，缺快照的舊資料才回查現行設定。保留 `routines_from` 和 `cycle_credits` 的舊制邊界。
+新紀錄的 `plan` 同時保存類別 ID 與名稱（`category_id`、`category_name`）、體重係數 `bw_factor`、單邊 `unilateral`、銜接 `bridge_set` 與力竭設定 `failure_blocks_increase`。`source = 'migrated'` 表示這份快照是 v1 遷移時依當時設定推定的，可能和實際使用的重量不同（App 標示「舊計畫推定」），判斷以 `sets` 的實際數值為準。每個 `routines[]` 有課表 id、當時啟用的必做動作 ID 陣列 required、此動作是否選做 optional。selected_routine_id 只代表帶入來源。優先用當時規則判斷當日完成狀態，缺快照的舊資料才回查現行設定。保留 `routines_from` 和 `cycle_credits` 的舊制邊界。
 
 **sets**（一組）：`entry_id`、`idx`（組序，從 1 開始）、`side`（`both`／`left`／`right`）、`kind`（`working` 正式組／`warmup` 熱身組）、`kg`、`reps`、`seconds`（計秒動作的秒數；有氧的總時間）、`avg_hr`、`max_hr`（有氧心率）、`failure`（是否力竭：true／false／null 未記錄；判斷只看計畫中最後一組）、`done_at`。
 
@@ -51,7 +51,7 @@
 
 **body_metrics**：`date`、`weight`（kg）、`body_fat_pct`（%）、`smm`（骨骼肌量 kg）。
 
-**food_logs**：一列＝一餐中的一項食物。`date`、`time`、`meal`（早餐／午餐／晚餐／點心／飲料／宵夜）、`item`、`amount`、`kcal`、`protein_g`、`fat_g`、`sat_fat_g`、`carbs_g`、`sugar_g`、`fiber_g`、`sodium_mg`（毫克）、`extra`（其他營養素）、`source`（標示／官方／估算）、`note`、`client_id`（App 新增的列才有，用於離線重送去重）。
+**food_logs**：一列＝一餐中的一項食物。`date`、`time`、`meal`（早餐／午餐／晚餐／點心／飲料／宵夜）、`item`、`amount`、`kcal`、`protein_g`、`fat_g`、`sat_fat_g`、`carbs_g`、`sugar_g`、`fiber_g`、`sodium_mg`（毫克）、`extra`（其他營養素，以及下段的 `origin`、`portion_confidence`）、`source`（標示／官方／估算，null＝未指定）、`note`、`client_id`（App 新增的列才有，用於離線重送去重）。
 
 AI 草稿可能以 extra.origin 記錄輸入方式，以 extra.portion_confidence 標註份量把握度（高、中、低或未評），不代表營養值準確率。每項營養素只以當日所有品項均有該數值的合格日計算平均、達標率。未設目標不評分。
 
@@ -59,7 +59,7 @@ AI 草稿可能以 extra.origin 記錄輸入方式，以 extra.portion_confidenc
 
 ## 直接查資料庫時
 
-Supabase 另有 `set_log` view：一列一組，已經合併日期、類別、動作屬性、當時計畫、有效負重（`effective_load`），以及 `at_plan_weight`（計畫重量下的正式組）、`is_bridge`（銜接組）、`hit_top`（達到範圍上限）。查詢訓練時優先用它，不必自己 join。
+Supabase 另有 `set_log` view：一列一組，已經合併日期、類別、動作屬性、當時計畫、有效負重（`effective_load`），以及 `at_plan_weight`（計畫重量下的正式組）、`is_bridge`（銜接組；只看 kg＝W 且有 next_weight，不看銜接開關，銜接關閉時可能誤標，應以 `entries.plan.bridge_set` 為準）、`hit_top`（達到範圍上限）。查詢訓練時優先用它，不必自己 join。
 
 ## 計算方式
 

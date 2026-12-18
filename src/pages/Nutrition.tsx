@@ -3,7 +3,7 @@ import { Scene, mealPose } from '../ui/Scenes'
 
 import { useEffect, useMemo, useState } from 'react'
 import MealTools from './MealTools'
-import { resolveGap, deleteFood, saveFood, today as todayStr, type FoodInput } from '../app/actions'
+import { markGap, resolveGap, deleteFood, saveFood, today as todayStr, type FoodInput } from '../app/actions'
 import { useDB, useStore } from '../app/data'
 import { bodyWeightOn, daysBetween, weekStart } from '../domain/metrics'
 import {
@@ -132,7 +132,8 @@ export default function Nutrition() {
                 <button
                   className="link-btn"
                   onClick={() => {
-                    if (confirm('確認這餐已補齊或標記錯誤？解除後會重新納入統計。')) resolveGap(store, x.id)
+                    resolveGap(store, x.id)
+                    toast(`已解除${gapLabel(x.meal)}的漏記標記，這天重新納入統計`, () => markGap(store, x.date, x.meal, x.note))
                   }}
                 >
                   解除標記

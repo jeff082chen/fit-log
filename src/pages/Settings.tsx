@@ -7,6 +7,7 @@ import {
   createCategory,
   createRoutine,
   deleteCategory,
+  restoreCategory,
   deleteRoutine,
   removeRoutineItem,
   saveSettings,
@@ -277,7 +278,10 @@ function Categories({ db }: { db: DB }) {
               last={i === db.categories.length - 1}
             />
             {count(c.id) === 0 && (
-              <button className="x" aria-label="刪除類別" onClick={() => deleteCategory(store, c.id)}>
+              <button className="x" aria-label="刪除類別" onClick={() => {
+                  deleteCategory(store, c.id)
+                  toast(`已刪除類別「${c.name}」`, () => restoreCategory(store, c))
+                }}>
                 ×
               </button>
             )}

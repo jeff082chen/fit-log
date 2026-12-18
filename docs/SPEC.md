@@ -25,9 +25,11 @@ src/
 │  ├─ estimate.ts   調整重量時的次數估計
 │  ├─ cycle.ts      課表完成判斷與 Cycle 進度
 │  ├─ metrics.ts    有效負重、訓練量、個人紀錄、每週組數、距上次訓練
+│  ├─ frequency.ts  訓練頻率窗口、前期比較、平均輪長
 │  ├─ presets.ts    新動作的預設值
 │  ├─ body.ts       年齡、除脂體重、FFMI
-│  └─ nutrition.ts  飲食合計、目標進度、平均與趨勢
+│  ├─ nutrition.ts  飲食合計、目標進度、平均與趨勢
+│  └─ foodDraft.ts  AI 草稿指示、解析、份量換算與核對提示
 ├─ data/          資料層
 │  ├─ store.ts      本機優先的 Store：記憶體狀態＋操作佇列
 │  ├─ persist.ts    IndexedDB 保存
@@ -36,8 +38,9 @@ src/
 │  ├─ data.tsx      把 Store 整理成有索引的 DB 物件，React hooks
 │  ├─ actions.ts    所有修改資料的動作（畫面只呼叫這裡）
 │  └─ backup.ts     匯出檔與還原檢查
-├─ pages/         各頁：Today、Workout、PlanEditor、Progress、ExerciseDetail、Body、Nutrition、Settings、Login
-├─ ui/            共用元件（kit.tsx）與折線圖
+├─ pages/         各頁：Today、Workout、PlanEditor、Progress、Frequency、ExerciseDetail、Body、Nutrition、MealTools、Settings、Login
+├─ ui/            共用元件（kit.tsx）、折線圖、圖示（Icon.tsx）、插畫場景（Scenes.tsx）
+├─ styles.css     全站樣式；coast.css 為場景插畫樣式
 ├─ App.tsx        登入、Store 建立、分頁與全螢幕畫面
 └─ main.tsx       掛載與 service worker 註冊
 supabase/
@@ -99,13 +102,13 @@ docs/             需求、規格、使用說明、資料說明
 
 **新動作預設（presets.ts）**：計次且全身體重 3×5–8；其他計次 3×9–12；計秒 3×45–60 秒；有氧 1 組、沒有範圍。
 
-## 4. 指標（metrics.ts、body.ts）
+## 4. 指標（metrics.ts、frequency.ts、body.ts、nutrition.ts）
 
 - **訓練頻率**。7、14、28 日窗口含截止日，前期與現期等長且不重疊。App 預設截至今天。選「上月」時以裝置當地日期取上個完整曆月和再前一個月，分別按當月日數換算週均。月報以台北日期計算，另列第三個月。同日各場重訓、有氧分別按日期去重，總日數取聯集。每週平均為該窗口合計 × 7 ÷ 窗口天數。已完成輪長為完成日減開始日加一，排除中斷及尚未完成的輪次。
 - **每週正式組數**。依 ISO 週與類別統計，單邊相同組序的左右正式組合計一組，有氧不計。僅有出席紀錄且無次數、秒數的舊資料計入訓練日，不納入重訓組數。
 - **個人紀錄**：各重量的最佳次數（計秒為秒數）；最重完成重量＝曾在下限以上完成的最大 kg（輔助越少越重）；有氧為最長時間。不計算 e1RM。
 - **訓練量**：Σ L×次數，只算正式組。
-- **距上次訓練**：各類別最近一次有任何正式組的日期（不看課表是否完成）。
+- **距上次訓練**：各類別最近一次有任何正式組的日期，含有氧與只做單側的組（不看課表是否完成）。
 - **身體組成**：除脂體重＝體重×（1−體脂率）；FFMI＝除脂體重÷身高²；校正 FFMI＝FFMI＋6.1×（1.8−身高 m）。
 - **飲食（nutrition.ts）**：
   - 營養素 null＝不知道。當天有任何品項缺某營養素時，該項合計是下限（畫面標「≥」）。
@@ -133,8 +136,8 @@ docs/             需求、規格、使用說明、資料說明
 
 ## 7. 資料庫（supabase/schema.sql）
 
-- 所有表都有 `user_id`（預設 `auth.uid()`）、`updated_at` 觸發器與 RLS「只能讀寫自己的資料」。外鍵包含 `user_id`，避免跨帳號參照。
-- **`set_log` view**：一列一組的平面表格，含日期、類別、動作、屬性、當時計畫、kg、有效負重、次數、秒數、力竭、`at_plan_weight`（在計畫重量下的正式組）、`is_bridge`（銜接組）、`hit_top`（達到上限）。給 AI 助理查詢與月報使用。
+- 所有表都有 `user_id`（預設 `auth.uid()`）、`updated_at` 觸發器與 RLS「只能讀寫自己的資料」。訓練相關表的外鍵包含 `user_id`，避免跨帳號參照；例外是 `progression_events.entry_id` 只參照 `entries(id)`（`apply_plan` 與 `restore_backup` 另外檢查同帳號），飲食兩張表沒有外鍵。
+- **`set_log` view**：一列一組的平面表格，含日期、類別、動作、屬性、當時計畫、kg、有效負重、次數、秒數、力竭、`at_plan_weight`（在計畫重量下的正式組）、`is_bridge`（銜接組；只看 kg＝W 且有 next_weight，不看銜接開關，判斷時應以 `entries.plan.bridge_set` 為準）、`hit_top`（達到上限）。給 AI 助理查詢與月報使用。
 - **函式**（security invoker，在單一交易內完成）：
   - `apply_plan(p_exercise, p_plan, p_event)`：更新動作計畫並寫入事件。
   - `commit_workout_ops(p_ops)` 將開始、結束與計畫連動等多筆操作各自包成交易。

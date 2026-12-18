@@ -45,7 +45,7 @@ create table if not exists public.categories (
 -- ---------- 動作定義 ----------
 -- 有效負重 L = kg + bw_factor × 當天體重；加重判斷只看 kg。
 -- 計畫：weight（目前重量 W）、sets（組數 S）、rep_lo..rep_hi（次數或秒數範圍）。
--- next_weight 不為 null＝適應期：計畫為第 1 組 W（銜接組）、其餘用 next_weight（W′）。
+-- next_weight 不為 null＝適應期：計畫為第 1 組 W（銜接組，可在設定關閉）、其餘用 next_weight（W′）。
 -- 達到範圍上限時只產生「已達標」，下一步的重量與範圍由使用者決定；調高重量時進入適應期。
 create table if not exists public.exercises (
   id uuid primary key default gen_random_uuid(),
@@ -137,6 +137,8 @@ create index if not exists sessions_user_date on public.sessions (user_id, date)
 -- ---------- 某次訓練中的一個動作 ----------
 -- plan：開始這個動作時的計畫快照
 --   {"weight": 24, "next_weight": 26 或 null, "sets": 3, "rep_lo": 9, "rep_hi": 12}
+--   新紀錄另含 category_id、category_name、bw_factor、unilateral、bridge_set、failure_blocks_increase、
+--   selected_routine_id、routines；v1 遷移推定的快照有 "source": "migrated"。完整說明見 docs/DATA_GUIDE.md。
 create table if not exists public.entries (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
@@ -293,7 +295,7 @@ end $$;
 -- ============================================================
 -- 有效負重 effective_load = kg + bw_factor × 當次體重（無法計算時為 null）。
 -- at_plan_weight：這組的 kg 等於計畫重量（累積期為 W；適應期為 W′）。
--- is_bridge：適應期中以原重量 W 完成的正式組（銜接組）。
+-- is_bridge：適應期中以原重量 W 完成的正式組（銜接組）。不看銜接開關；關閉時以 entries.plan.bridge_set 判斷。
 -- hit_top：在計畫重量下達到次數（或秒數）範圍上限。
 create or replace view public.set_log with (security_invoker = true) as
 select

@@ -33,8 +33,8 @@ Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-lo
 | `kcal` | 必填，≥ 0 |
 | `protein_g`、`fat_g`、`sat_fat_g`、`carbs_g`、`sugar_g`、`fiber_g` | 克 |
 | `sodium_mg` | 毫克 |
-| `extra` jsonb | 其他營養素，鍵名以單位結尾：`{"cholesterol_mg":150,"trans_fat_g":0.2,"calcium_mg":200}` |
-| `source` | `標示`（包裝營養標示）／`官方`（店家公布資料）／`估算`（依照片與描述） |
+| `extra` jsonb | 其他營養素，鍵名以單位結尾：`{"cholesterol_mg":150,"trans_fat_g":0.2,"calcium_mg":200}`；另有非營養素鍵 `portion_confidence`（份量把握度）與 `origin`（紀錄方式），不加單位 |
+| `source` | `標示`（包裝營養標示）／`官方`（店家公布資料）／`估算`（依照片與描述）；null＝未指定（App 手動新增時可能出現），寫入時一律填值 |
 | `note` | 估算依據與主要假設 |
 | `client_id` | App 新增的列才有（離線重送去重用）；你寫入時留空 |
 
