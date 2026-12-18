@@ -40,6 +40,7 @@ export function SceneSwitch() {
 }
 
 const panels = {
+  health: ['查看手錶', '安睡', '海邊散步', '靜坐'],
   deck: ['打招呼', '側身伸展', '低壓腿', '坐姿單腿前彎'],
   goblet: ['高腳杯深蹲'],
   press: [null, null, null, '伏地挺身'],

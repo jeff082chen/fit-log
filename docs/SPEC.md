@@ -28,6 +28,8 @@ src/
 │  ├─ frequency.ts  訓練頻率窗口、前期比較、平均輪長
 │  ├─ presets.ts    新動作的預設值
 │  ├─ body.ts       年齡、除脂體重、FFMI
+│  ├─ health.ts     Garmin 日期、有效日統計、熱量配對、補匯差異
+│  ├─ garminImport.ts  ZIP、JSON、FIT 本機解析與欄位篩選
 │  ├─ nutrition.ts  飲食合計、目標進度、平均與趨勢
 │  └─ foodDraft.ts  AI 記錄指示、失敗草稿解析、份量換算與核對提示
 ├─ data/          資料層
@@ -36,9 +38,9 @@ src/
 │  └─ supabase.ts   Supabase 讀取與送出、還原備份
 ├─ app/
 │  ├─ data.tsx      把 Store 整理成有索引的 DB 物件，React hooks
-│  ├─ actions.ts    所有修改資料的動作（畫面只呼叫這裡）
+│  ├─ actions.ts    本機資料修改動作。Garmin 走獨立的線上 RPC
 │  └─ backup.ts     匯出檔與還原檢查
-├─ pages/         各頁：Today、Workout、PlanEditor、Progress、Frequency、ExerciseDetail、Body、Nutrition、MealTools、Settings、Login
+├─ pages/         各頁：Today、Workout、PlanEditor、Progress、Frequency、ExerciseDetail、Body、Nutrition、MealTools、Health、HealthImport、Settings、Login
 ├─ ui/            共用元件（kit.tsx）、折線圖、圖示（Icon.tsx）、插畫場景（Scenes.tsx）
 ├─ styles.css     全站樣式；coast.css 為場景插畫樣式
 ├─ App.tsx        登入、Store 建立、分頁與全螢幕畫面
@@ -143,6 +145,12 @@ docs/             需求、規格、使用說明、資料說明
   - `commit_workout_ops(p_ops)` 將開始、結束與計畫連動等多筆操作各自包成交易。
   - `restore_backup(p_data)` 先檢查設定與全部 13 份陣列，再刪除使用者全部訓練、身體與飲食資料，換成備份內容。
 - **飲食紀錄**。分享實際餐點預設由助理查重、直接寫入 food_logs 並回讀，單純詢問或只估算不入帳。網站複製指示時帶入所選日期，不帶帳號。新增失敗且確定未入帳的品項才能轉成 JSON，逾時未確認、已入帳或更正失敗均不可轉成新增草稿。App 在本機解析回貼的白名單欄位，人工核對後以多列請求寫入。只有 App 新增的品項帶獨立 client_id，離線重送沿用。漏記標記使用 food_gaps。
+
+### Garmin 延伸功能
+
+安裝主結構後依序執行一次 `supabase/garmin.sql` 和 `supabase/garmin_web.sql`。不要把 garmin schema 加入 Data API 公開清單。私人表啟用 RLS，瀏覽器不能直接查表或執行排程寫入函式。登入者經 public.garmin_days、public.garmin_import 兩個 invoker RPC 呼叫私有函式，私有函式固定 search_path，僅依 auth.uid() 取用本人資料。拒絕外部指定帳號、非法日期或未知鍵。預覽在本機完成，送出後另讀一次核對。
+
+ZIP 在瀏覽器使用 @zip.js/zip.js 逐一讀取指定條目，最多掃描 50,000 筆目錄、解開 500 個目標檔案，每個最多 16 MiB、合計 96 MiB。FIT 額外限制 8 MiB，以 fit-file-parser/raw 驗證 CRC，取訊息 211、370 以及有歸屬日期的 346。只用 275 的時間協助定位睡眠分數，單次活動不列入。未找到涵蓋時長者保留部分數值，排除全天統計。網頁不保存原檔或原始感測訊號，不將讀取結果加入 IndexedDB 或一般備份。
 
 ## 8. 匯出、還原與遷移
 

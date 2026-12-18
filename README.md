@@ -16,7 +16,7 @@
 | [資料說明](docs/DATA_GUIDE.md) | LLM、分析工具 | 每張表與欄位的意義、單位、計算方式；附在匯出檔裡 |
 | [飲食紀錄 skill](.claude/skills/fit-log-food/SKILL.md) | AI 助理 | 依照片與文字估算飲食並寫入 |
 | [月報 skill](.claude/skills/fit-log-monthly-report/SKILL.md) | AI 助理 | 查詢資料庫產生每月摘要 |
-| [Garmin 每日同步](.claude/schedules/fit-log-garmin.md) | AI 助理 | 每日活動、睡眠與 HRV 匯入[私有資料表](supabase/garmin.sql)，供月報分析 |
+| [Garmin 每日同步](.claude/schedules/fit-log-garmin.md) | AI 助理 | 每日活動、睡眠與 HRV 匯入[私有資料表](supabase/garmin.sql)，供健康頁與月報分析 |
 | [月報排程](.claude/schedules/fit-log-monthly-report.md) | AI 助理 | 每月 1 日台北時間 07:53 自動產生上個完整曆月的月報，備份遮蔽個人識別碼 |
 
 [操作指示](.claude/fit-log-instructions.txt)、skill 與排程以本 repo 為正本，各平台副本的同步狀態記在 [.claude/README.md](.claude/README.md)。餐點可在對話中記錄，也能從飲食頁複製辨識指示。AI 助理直接寫入並回讀驗證，只有確認新增失敗的品項才需要回貼 JSON。
@@ -32,6 +32,7 @@
 | 進度 | 上月及 7／14／28 天訓練頻率與前期比較、平均 Cycle 長度、近四週重訓組數、待決定與嚴格適應狀態 |
 | 身體 | 體重、體脂率、骨骼肌量的新增與修改；FFMI；趨勢圖 |
 | 飲食 | 最近吃過、AI 草稿與份量調整、漏記標記、各營養素有效天數和目標達標率 |
+| 健康 | Garmin 總覽、睡眠、活動、恢復、飲食熱量配對與匯出檔補匯。需連線 |
 | 設定 | 角色互動開關、課表（必做／選做、每輪目標）、Cycle、類別、個人資料、飲食目標、進步規則、匯出與還原、同步與帳號 |
 
 ## 開發
@@ -43,6 +44,8 @@ npm run typecheck
 npm test           # 計算邏輯與資料層測試
 npm run build
 ```
+
+健康頁需依序安裝一次 [garmin.sql](supabase/garmin.sql) 與 [garmin_web.sql](supabase/garmin_web.sql)。Garmin 資料不包含在原本的 JSON 備份。匯出與補匯方式見[使用說明](docs/USER_GUIDE.md#7-健康)。
 
 資料庫結構在 `supabase/schema.sql`；v1 → v2 遷移、資料庫變更紀錄與本機測試方式見規格書第 8 節。
 `src/data/supabase.ts` 裡的 Supabase URL 與 publishable key 是設計給前端公開使用的，資料由登入與 RLS 保護。

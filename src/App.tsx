@@ -9,6 +9,7 @@ import { idbPersist } from './data/persist'
 import { Store } from './data/store'
 import { supabase, supabaseBackend } from './data/supabase'
 import Body from './pages/Body'
+import Health from './pages/Health'
 import ExerciseDetail from './pages/ExerciseDetail'
 import Login from './pages/Login'
 import Nutrition from './pages/Nutrition'
@@ -24,6 +25,7 @@ const TABS = [
   { id: 'progress', label: '進度' },
   { id: 'body', label: '身體' },
   { id: 'food', label: '飲食' },
+  { id: 'health', label: '健康' },
   { id: 'settings', label: '設定' },
 ] as const
 type Tab = (typeof TABS)[number]['id']
@@ -120,12 +122,15 @@ function Shell({ email }: { email: string }) {
         <Body />
       ) : tab === 'food' ? (
         <Nutrition />
+      ) : tab === 'health' ? (
+        <Health />
       ) : (
         <Settings email={email} />
       )
 
+  const theme = top ? 'athletics' : tab === 'health' ? 'wellness' : tab === 'body' || tab === 'food' ? 'journal' : 'athletics'
   return (
-    <div className={'app ' + (!top && (tab === 'body' || tab === 'food') ? 'journal' : 'athletics')}>
+    <div className={'app ' + theme}>
       {(status.offline || status.error || status.storageError) && (
         <div className={`sync-pill${status.storageError || status.error ? ' err' : ''}`} role="status">
           {status.storageError

@@ -8,6 +8,7 @@ const paths = {
   lift: 'M2 10v4m3-7v10M8 5v14m0-7h8m0-7v14m3-12v10m3-7v4',
   arrow: 'M4 12h16m-7-7 7 7-7 7',
   tick: 'M5 12l4 4L19 6',
+  health: 'M2 13h5l2.5-6L13 17l2.5-7 1.5 3h5M4 9C2 2 9 1 12 5 15 1 22 2 20 9M6 16l6 5 6-5',
   pulse: 'M2 12h5l3-8 4 16 3-8h5',
   right: 'M9 5l7 7-7 7',
 }

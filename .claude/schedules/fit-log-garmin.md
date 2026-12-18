@@ -38,6 +38,6 @@ garmin_get_hrv_history(fromDate,toDate) 的 data.hrvSummaries[]，只收 lastNig
 
 ## 資料定義
 
-`garmin.daily` 獨立於網站與匯出 JSON，按本人帳號及 Garmin 日曆日保存。僅供已授權的資料庫端分析，沒有授予網頁用戶端權限。重跑同日更新同一列，updated_at 是最後合併時間，來源未提供的欄位沿用先前值，來源刪除不會自動刪除歷史紀錄。超過 14 天的缺漏需另行補查。
+`garmin.daily` 按本人帳號及 Garmin 日曆日保存。網站健康頁透過[本人限定 RPC](../../supabase/garmin_web.sql)查詢及補匯，不開放前端直接存取資料表，原有匯出 JSON 不含 Garmin。重跑同日更新同一列，updated_at 是最後合併時間，來源未提供的欄位沿用先前值，來源刪除不會自動刪除歷史紀錄。超過 14 天的缺漏需另行補查。
 
 duration_ms 為摘要起訖跨度，毫秒。day_ok 採至少 23 小時的篩選門檻，僅供日統計。steps 為步數，distance_m 為公尺，moderate_min、vigorous_min 為分鐘，active_kcal、total_kcal 為活動與總消耗估值。resting_hr、max_hr 為每分鐘心跳，resp_avg 為每分鐘呼吸，stress_avg 為壓力平均值，bb_low、bb_high 為 Body Battery 當日最低與最高值。sleep_s、deep_s、rem_s、awake_s 為主睡眠、深睡、快速動眼與清醒秒數，sleep_score 為睡眠分數，hrv_ms、hrv_7d_ms 為當晚與七日平均 HRV（毫秒）。

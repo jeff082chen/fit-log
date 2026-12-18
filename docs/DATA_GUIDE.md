@@ -2,6 +2,10 @@
 
 這份說明會附在 App 匯出的 JSON 檔裡（`_guide` 欄位），也是 `fit-log-monthly-report` skill 讀資料的依據。資料庫的正式定義在 `supabase/schema.sql`，名詞定義在 `docs/SPEC.md`；三者不一致時以 schema.sql 為準，並應修正文件。
 
+## Garmin 健康資料
+
+這份備份不含 Garmin 紀錄。若已獲授權查詢 Fit Log 本人帳號，可從 garmin.daily 按 user_id、date 讀取。日間指標限 day_ok 為真，睡眠和夜間 HRV 各自排除空值。睡眠以秒、HRV 以毫秒、距離以公尺、消耗以 kcal 計。定義見 supabase/garmin.sql、supabase/garmin_web.sql 與 .claude/schedules/fit-log-garmin.md。
+
 ## 檔案結構
 
 匯出檔是一個 JSON 物件：

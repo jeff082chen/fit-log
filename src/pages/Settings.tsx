@@ -429,7 +429,7 @@ function DataCard() {
   return (
     <section className="card">
       <h2>資料</h2>
-      <p className="muted small">匯出檔是 JSON，內含資料說明，可以直接交給 AI 助理或其他工具分析，也能用來還原。</p>
+      <p className="muted small">匯出檔是 JSON，內含資料說明，可以直接交給 AI 助理或其他工具分析，也能用來還原。Garmin 資料獨立保存，匯出及還原不包含此部分。</p>
       <div className="row gap">
         <button className="grow ghost" onClick={exportNow}>
           匯出 JSON
