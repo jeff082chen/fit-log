@@ -70,8 +70,9 @@ describe('飲食', () => {
       F(2, 'd', 200, 1, 1, 1, { meal: '早餐' }),
       F(3, 'd', 300, 1, 1, 1, { meal: '早餐', time: '08:00' }),
       F(4, 'd', 50, 1, 1, 1),
+      F(5, 'd', 0, 0, 0, 0, { meal: '飲料' }),
     ])
-    expect(g.map((x) => x.label)).toEqual(['早餐', '晚餐', '其他'])
+    expect(g.map((x) => x.label)).toEqual(['早餐', '飲料', '晚餐', '其他'])
     expect(g[0].items.map((x) => x.id)).toEqual([3, 2])
     expect(g[0].kcal).toBe(500)
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
@@ -144,6 +145,7 @@ describe('飲食資料品質', () => {
     expect(x).not.toHaveProperty('user_id')
     expect(x).not.toHaveProperty('id')
     expect(prepareMeal([x], 'd1', '早餐', null)[0].meal).toBe('早餐')
+    expect(prepareMeal([x], 'd1', '飲料', null)[0].meal).toBe('飲料')
     expect(draftIssues(x)).toEqual([])
   })
   it('來源、數字與份量不合法時整批拒絕', () => {

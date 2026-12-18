@@ -61,7 +61,7 @@ function Signed({ userId, email }: { userId: string; email: string }) {
   }, [store])
   return (
     <StoreContext.Provider value={store}>
-      {ready ? <Shell email={email} userId={userId} /> : <Loading />}
+      {ready ? <Shell email={email} /> : <Loading />}
       <ToastHost />
     </StoreContext.Provider>
   )
@@ -72,7 +72,7 @@ function Loading() {
   return <div className="center muted">{status.offline ? '沒有網路，也沒有這台裝置上的資料。連上網路後會自動讀取。' : '讀取資料中…'}</div>
 }
 
-function Shell({ email, userId }: { email: string; userId: string }) {
+function Shell({ email }: { email: string }) {
   const store = useStore()
   const db = useDB()
   const status = useStatus()
@@ -119,7 +119,7 @@ function Shell({ email, userId }: { email: string; userId: string }) {
       ) : tab === 'body' ? (
         <Body />
       ) : tab === 'food' ? (
-        <Nutrition userId={userId} />
+        <Nutrition />
       ) : (
         <Settings email={email} />
       )

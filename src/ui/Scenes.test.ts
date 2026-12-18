@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { feelings, posesFor, warmups } from './Scenes'
+import { MEALS, type Meal } from '../domain/nutrition'
+import { mealPose, posesFor, warmups } from './Scenes'
 
 describe('訓練場景', () => {
   const cases: [string, string[]][] = [
@@ -30,8 +31,31 @@ describe('訓練場景', () => {
     expect(posesFor('反握引體', '拉')).toEqual(['正面引體向上'])
     expect(posesFor('其他', '新課表')).toEqual(['綁馬尾'])
   })
-  it('暖身與餐後選項', () => {
+  it('暖身選項', () => {
     expect(warmups).toEqual(['側身伸展', '低壓腿', '坐姿單腿前彎'])
-    expect(feelings).toEqual(['還餓', '剛好', '吃撐'])
+  })
+})
+
+describe('飲食插畫', () => {
+  it('無紀錄和未指定餐別分開處理', () => {
+    expect(mealPose([])).toBe('還未進食')
+    expect(mealPose([{ meal: null }])).toBe('未指定餐別')
+  })
+  it.each(MEALS)('最後新增的%s決定畫面', (meal) => {
+    expect(mealPose([{ meal: '晚餐' }, { meal }])).toBe(meal)
+  })
+  it('補記、離線多品項、修改與刪除沿用新增順序', () => {
+    const foods: { meal: Meal; time: string | null }[] = [
+      { meal: '午餐', time: '13:00' },
+      { meal: '早餐', time: '08:30' },
+    ]
+    expect(mealPose(foods)).toBe('早餐')
+    foods.push({ meal: '飲料', time: null }, { meal: '飲料', time: null })
+    foods[0].meal = '晚餐'
+    expect(mealPose(foods)).toBe('飲料')
+    foods.pop()
+    expect(mealPose(foods)).toBe('飲料')
+    foods.pop()
+    expect(mealPose(foods)).toBe('早餐')
   })
 })

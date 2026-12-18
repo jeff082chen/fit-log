@@ -1,7 +1,7 @@
-import { Scene, feelings, useScenes } from '../ui/Scenes'
+import { Scene, mealPose } from '../ui/Scenes'
 // 飲食：單日合計與目標進度、餐別明細（可新增、修改、刪除）、期間平均與趨勢
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import MealTools from './MealTools'
 import { resolveGap, deleteFood, saveFood, today as todayStr, type FoodInput } from '../app/actions'
 import { useDB, useStore } from '../app/data'
@@ -45,69 +45,21 @@ const r0 = (v: number) => Math.round(v).toLocaleString()
 const r1 = (v: number) => (Math.round(v * 10) / 10).toString()
 const weekday = (d: string) => WEEK[new Date(`${d}T00:00:00Z`).getUTCDay()]
 
-// Subjective feedback is optional and private to this browser, never inferred from nutrition totals.
-function MealScene({ userId, date, labels }: { userId: string; date: string; labels: string[] }) {
-  const [choice, choose] = useState('')
-  const meal = labels.includes(choice) ? choice : labels.at(-1)
-  const id = 'fitlog.feeling.' + userId + '.' + date + '.' + meal
-  const [values, update] = useState<Record<string, string>>({})
-  let saved = values[id]
-  if (saved === undefined) {
-    try {
-      saved = localStorage.getItem(id) ?? ''
-    } catch {
-      saved = ''
-    }
-  }
-  const selected = feelings.find((v) => v === saved)
-  const enabled = useScenes()
-  if (!enabled) return null
-  return (
-    <section className="meal-scene">
-      <Scene pose={selected ?? '吃飯'} className="paper-cover" />
-      {meal && (
-        <div className="meal-rating">
-          <div className="row between">
-            <label>
-              <select aria-label="感受所屬餐別" value={meal} onChange={(e) => choose(e.target.value)}>
-                {labels.map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>{' '}
-              餐後感受
-            </label>
-            <small className="muted">選填 · 僅存本機</small>
-          </div>
-          <div className="feelings">
-            {feelings.map((v) => (
-              <button
-                key={v}
-                aria-pressed={selected === v}
-                onClick={() => {
-                  const value = v === selected ? '' : v
-                  update((prev) => ({ ...prev, [id]: value }))
-                  try {
-                    if (value) localStorage.setItem(id, value)
-                    else localStorage.removeItem(id)
-                  } catch {
-                    toast('瀏覽器無法保存，這次只暫時顯示')
-                  }
-                }}
-              >
-                {v}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </section>
-  )
-}
-
-export default function Nutrition({ userId }: { userId: string }) {
+export default function Nutrition() {
   const data = useDB()
   const store = useStore()
-  const today = todayStr()
+  const [today, setToday] = useState(() => todayStr())
+  useEffect(() => {
+    const refresh = () => setToday(todayStr())
+    const midnight = new Date()
+    midnight.setHours(24, 0, 0, 0)
+    const timer = window.setTimeout(refresh, midnight.getTime() - Date.now())
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [today])
   const [editing, setEditing] = useState<FoodLog | 'new' | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const date = picked ?? today
@@ -117,11 +69,11 @@ export default function Nutrition({ userId }: { userId: string }) {
   const days = useMemo(() => foodDays(data.foods, data.gaps), [data.foods, data.gaps])
   // 有餐次未紀錄的日子合計偏低：不列入平均、移動平均與趨勢圖
   const rolling = useMemo(() => rollingKcal(days.filter((d) => isComplete(d) && d.date < today)), [days, today])
-  const todaysFoods = data.foods.filter((f) => f.date === date)
+  const todaysFoods = useMemo(() => data.foods.filter((f) => f.date === date), [data.foods, date])
   const dayGaps = data.gaps.filter((x) => x.date === date)
   const bw = useMemo(() => (d: string) => bodyWeightOn(data.body, d), [data.body])
   const day = days.find((d) => d.date === date)
-  const meals = useMemo(() => groupMeals(data.foods.filter((f) => f.date === date)), [data.foods, date])
+  const meals = useMemo(() => groupMeals(todaysFoods), [todaysFoods])
 
   // 往前 N 個已結束的日曆日；今日只在上方即時追蹤。
   const selected = RANGES[range]
@@ -148,7 +100,7 @@ export default function Nutrition({ userId }: { userId: string }) {
 
   return (
     <div className="page meal-page">
-      <MealScene key={date} date={date} userId={userId} labels={meals.map((m) => m.label)} />
+      <Scene pose={mealPose(todaysFoods)} className="meal-scene" />
       <section className="card">
         <div className="row between">
           <button className="ghost small-btn" aria-label="前一天" onClick={() => pick(addDays(date, -1))}>
@@ -168,7 +120,7 @@ export default function Nutrition({ userId }: { userId: string }) {
             </button>
           </div>
         )}
-        <MealTools key={date} date={date} onAdd={() => setEditing('new')} />
+        <MealTools date={date} onAdd={() => setEditing('new')} />
         {dayGaps.length > 0 && (
           <div className="hint warn gap-note">
             <b>{day?.gaps.map(gapLabel).join('、')}未紀錄</b>：這天的合計不完整，實際攝取比顯示的多；不列入平均與趨勢圖。

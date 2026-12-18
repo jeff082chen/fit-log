@@ -1,7 +1,7 @@
 // 飲食：每日合計、目標進度、餐別分組。全部是純函式。
 // 營養素 null＝不知道（不是 0）；有未紀錄餐次（food_gaps）的日子，合計只是下限。
 
-export const MEALS = ['早餐', '午餐', '點心', '晚餐', '宵夜'] as const
+export const MEALS = ['早餐', '午餐', '晚餐', '點心', '飲料', '宵夜'] as const
 export type Meal = (typeof MEALS)[number]
 export const FOOD_SOURCES = ['標示', '官方', '估算'] as const
 export type FoodSource = (typeof FOOD_SOURCES)[number]
@@ -83,7 +83,8 @@ export interface DayNutrition {
 /** 這天所有餐次都有記錄（沒有未紀錄餐次） */
 export const isComplete = (d: Pick<DayNutrition, 'gaps'>): boolean => d.gaps.length === 0
 
-const MEAL_ORDER: Record<string, number> = { 早餐: 0, 午餐: 1, 點心: 2, 晚餐: 3, 宵夜: 4 }
+const MEAL_ORDER: Record<string, number> = { 早餐: 0, 午餐: 1, 點心: 2, 飲料: 3, 晚餐: 4, 宵夜: 5 }
+const mealOrder = (label: string | null) => MEAL_ORDER[label ?? ''] ?? 9
 /** 未紀錄餐次的顯示名稱 */
 export const gapLabel = (m: Meal | null): string => m ?? '某一餐'
 
@@ -98,7 +99,7 @@ export function foodDays(foods: FoodLog[], gaps: FoodGap[] = []): DayNutrition[]
     return d
   }
   for (const g of gaps) get(g.date).gaps.push(g.meal)
-  for (const d of map.values()) d.gaps.sort((a, b) => (MEAL_ORDER[a ?? ''] ?? 9) - (MEAL_ORDER[b ?? ''] ?? 9))
+  for (const d of map.values()) d.gaps.sort((a, b) => mealOrder(a) - mealOrder(b))
   for (const f of foods) {
     const d = get(f.date)
     d.count++
@@ -144,7 +145,7 @@ export function rollingKcal(days: DayNutrition[], window = 7): { x: string; y: n
   })
 }
 
-/** 同一天的品項依餐別分組（早餐→午餐→點心→晚餐→宵夜→其他），組內依時間（沒填時間的排後面）、再依寫入順序 */
+/** 同一天的品項依餐別分組，組內依時間（沒填時間的排後面）、再依寫入順序 */
 export function groupMeals(foods: FoodLog[]): { label: string; items: FoodLog[]; kcal: number }[] {
   const groups = new Map<string, { label: string; items: FoodLog[]; kcal: number }>()
   for (const f of foods) {
@@ -154,7 +155,7 @@ export function groupMeals(foods: FoodLog[]): { label: string; items: FoodLog[];
     g.items.push(f)
     g.kcal += f.kcal
   }
-  const out = [...groups.values()].sort((a, b) => (MEAL_ORDER[a.label] ?? 9) - (MEAL_ORDER[b.label] ?? 9))
+  const out = [...groups.values()].sort((a, b) => mealOrder(a.label) - mealOrder(b.label))
   for (const g of out) g.items.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
   return out
 }

@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { FoodLog } from '../domain/nutrition'
 
 // Keep this synchronous: the login screen and a cold offline launch must honor "off" on the very first render.
 const key = 'fitlog.scenes'
@@ -46,15 +47,33 @@ const panels = {
   'leg-raise': ['仰臥抬腿'],
   track: ['站姿高抬腿', '登山者式', '慢跑', '綁馬尾'],
   life: ['量體重', '寫日誌', '收操', '喝水'],
-  meal: ['吃飯', '還餓', null, '吃撐'],
-  studio: ['槓鈴臀橋', '俯身飛鳥', '坐姿肩推', '剛好'],
+  meal: ['午餐', null, null, null],
+  dining: ['還未進食', '早餐', '晚餐', '宵夜'],
+  treats: ['點心', '飲料'],
+  studio: ['槓鈴臀橋', '俯身飛鳥', '坐姿肩推', null],
 } as const
-export type Pose = NonNullable<(typeof panels)[keyof typeof panels][number]>
+export type Pose = NonNullable<(typeof panels)[keyof typeof panels][number]> | '未指定餐別'
 export const warmups = [panels.deck[1], panels.deck[2], panels.deck[3]]
-export const feelings = [panels.meal[1], panels.studio[3], panels.meal[3]]
-const illustrations = new Map<Pose, { sheet: string; index: number; single: boolean }>()
+const illustrations = new Map<Pose, { sheet: string; size: string; position: string }>()
 for (const [sheet, names] of Object.entries(panels)) {
-  names.forEach((name, index) => name && illustrations.set(name, { sheet, index, single: names.length === 1 }))
+  // 單張、上下兩張或 2 × 2 四張，每格都以 3:2 顯示。
+  const columns = names.length === 4 ? 2 : 1
+  const rows = names.length / columns
+  const size = `${columns * 100}% ${rows * 100}%`
+  names.forEach((name, i) => {
+    if (!name) return
+    const position = `${i % columns ? '100%' : '0'} ${i >= columns ? '100%' : '0'}`
+    illustrations.set(name, { sheet, size, position })
+  })
+}
+// 上下兩格的接縫處有下一張圖的髮梢，點心只取上方 708px。
+illustrations.set('點心', { sheet: 'treats', size: '102.3% 204.6%', position: 'center top' })
+illustrations.set('未指定餐別', illustrations.get('午餐')!)
+
+/** 當日原始紀錄依伺服器 id 排列，離線新增的品項依序接在後面。不要用分組後的餐別順序。 */
+export function mealPose(foods: readonly Pick<FoodLog, 'meal'>[]): Pose {
+  const last = foods.at(-1)
+  return last ? last.meal ?? '未指定餐別' : '還未進食'
 }
 
 export function posesFor(name: string, category = ''): Pose[] {
@@ -100,8 +119,8 @@ export function Scene({ pose, children, className = '' }: { pose: Pose; children
         aria-label={pose}
         style={{
           backgroundImage: 'url(' + import.meta.env.BASE_URL + 'coast/' + panel.sheet + '.webp)',
-          backgroundSize: panel.single ? '100% 100%' : undefined,
-          backgroundPosition: (panel.index % 2 ? '100%' : '0') + ' ' + (panel.index > 1 ? '100%' : '0'),
+          backgroundSize: panel.size,
+          backgroundPosition: panel.position,
         }}
       />
       {children}

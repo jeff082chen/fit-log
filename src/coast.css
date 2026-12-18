@@ -163,7 +163,6 @@ body:has(.journal) {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background-size: 200% 200%;
   background-repeat: no-repeat;
 }
 .scene-next,
@@ -269,8 +268,7 @@ body:has(.journal) {
   overflow: hidden;
   box-shadow: var(--depth);
 }
-.cover .scene,
-.meal-scene .scene {
+.cover .scene {
   border-radius: 0;
 }
 .greeting {
@@ -332,7 +330,6 @@ body:has(.journal) {
   gap: 8px;
 }
 .choices button,
-.feelings button,
 .slot-pick button,
 .breaks button {
   background: var(--bg);
@@ -353,7 +350,6 @@ body:has(.journal) {
   overflow-wrap: anywhere;
 }
 .choices button[aria-pressed='true'],
-.feelings button[aria-pressed='true'],
 .slot-pick button[aria-pressed='true'],
 .jump [aria-current='step'] {
   background: var(--accent);
@@ -395,33 +391,6 @@ body:has(.journal) {
 }
 .paper-note span {
   font-size: 14px;
-}
-.meal-rating {
-  display: grid;
-  gap: 8px;
-  padding: 10px 14px 14px;
-}
-.meal-rating select {
-  color: var(--accent);
-  background: var(--card);
-  font-size: 16px;
-  font-weight: 650;
-  border: 0;
-  min-height: 35px;
-}
-.meal-rating label {
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 650;
-}
-.feelings {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-.feelings button {
-  font-weight: 650;
-  font-size: 15px;
 }
 .journal .food-actions {
   border-top: 1px dashed var(--line);
@@ -590,9 +559,6 @@ body:has(.journal) {
   .breaks button {
     padding-inline: 7px;
   }
-  .meal-rating {
-    padding-inline: 10px;
-  }
 }
 @media (max-height: 730px) {
   .single .excard > .scene {
@@ -624,19 +590,6 @@ body:has(.journal) {
 
 .slot-pick {
   position: relative;
-}
-.meal-rating select {
-  width: auto;
-  margin: 0;
-  padding: 5px 3px;
-}
-.meal-rating label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.meal-rating small {
-  font-size: 12px;
 }
 .sheet .measure-entry {
   max-width: 310px;

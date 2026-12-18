@@ -65,6 +65,8 @@ commit;
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', :'uid', true);
+insert into food_logs (date, meal, item, kcal) values ('2026-12-09', '飲料', '無糖茶', 0);
+insert into food_gaps (date, meal) values ('2026-12-08', '飲料');
 create temp table before_counts as
 select (select count(*) from sets) s, (select count(*) from entries) e, (select sum(reps) from sets) r,
        (select count(*) from body_metrics) b, (select count(*) from food_logs) f,
@@ -86,6 +88,10 @@ select restore_backup(jsonb_build_object(
   'food_gaps', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from food_gaps x)
 )) as restored;
 do $$ begin
+  if not exists (select 1 from food_logs where meal = '飲料' and item = '無糖茶')
+     or not exists (select 1 from food_gaps where meal = '飲料') then
+    raise exception '飲料紀錄或漏記標記未還原';
+  end if;
   if (select row((select count(*) from sets), (select count(*) from entries), (select sum(reps) from sets),
                  (select count(*) from body_metrics), (select count(*) from food_logs),
                  (select count(*) from routine_items where required), (select count(*) from cycle_credits))::text) <>

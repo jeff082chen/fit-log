@@ -51,7 +51,7 @@
 
 **body_metrics**：`date`、`weight`（kg）、`body_fat_pct`（%）、`smm`（骨骼肌量 kg）。
 
-**food_logs**：一列＝一餐中的一項食物。`date`、`time`、`meal`（早餐／午餐／晚餐／點心／宵夜）、`item`、`amount`、`kcal`、`protein_g`、`fat_g`、`sat_fat_g`、`carbs_g`、`sugar_g`、`fiber_g`、`sodium_mg`（毫克）、`extra`（其他營養素）、`source`（標示／官方／估算）、`note`、`client_id`（App 新增的列才有，用於離線重送去重）。
+**food_logs**：一列＝一餐中的一項食物。`date`、`time`、`meal`（早餐／午餐／晚餐／點心／飲料／宵夜）、`item`、`amount`、`kcal`、`protein_g`、`fat_g`、`sat_fat_g`、`carbs_g`、`sugar_g`、`fiber_g`、`sodium_mg`（毫克）、`extra`（其他營養素）、`source`（標示／官方／估算）、`note`、`client_id`（App 新增的列才有，用於離線重送去重）。
 
 AI 草稿可能以 extra.origin 記錄輸入方式，以 extra.portion_confidence 標註份量把握度（高、中、低或未評），不代表營養值準確率。每項營養素只以當日所有品項均有該數值的合格日計算平均、達標率。未設目標不評分。
 

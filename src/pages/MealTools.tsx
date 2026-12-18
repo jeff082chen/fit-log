@@ -9,9 +9,11 @@ type Mode = 'recent' | 'ai' | 'gap'
 type Selection = { base: Draft; ratio: string }
 const selection = (base: Draft) => ({ base, ratio: '1' })
 
-export default function MealTools({ date, onAdd }: { date: string; onAdd: () => void }) {
+export default function MealTools({ date: selectedDate, onAdd }: { date: string; onAdd: () => void }) {
   const db = useDB(),
     store = useStore()
+  // 跨午夜時，已開啟的草稿仍屬於開啟時的日期。
+  const [date, setDate] = useState(selectedDate)
   const [mode, setMode] = useState<Mode | null>(null)
   const [rows, setRows] = useState<Selection[]>([])
   const [query, setQuery] = useState('')
@@ -24,6 +26,7 @@ export default function MealTools({ date, onAdd }: { date: string; onAdd: () => 
   const recent = useMemo(() => recentFoods(db.foods), [db.foods])
   const choices = recent.filter((f) => foodName(f.item).includes(foodName(query))).slice(0, 10)
   const start = (m: Mode) => {
+    setDate(selectedDate)
     setMode(m)
     setRows([])
     setRaw('')

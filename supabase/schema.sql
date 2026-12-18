@@ -228,7 +228,7 @@ create table if not exists public.food_logs (
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
   date date not null,
   time time,
-  meal text check (meal in ('早餐','午餐','晚餐','點心','宵夜')),
+  meal text,
   item text not null,
   amount text,
   kcal numeric not null check (kcal >= 0),
@@ -254,12 +254,20 @@ create table if not exists public.food_gaps (
   id bigint generated always as identity primary key,
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
   date date not null,
-  meal text check (meal in ('早餐','午餐','晚餐','點心','宵夜')),
+  meal text,
   note text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 create unique index if not exists food_gaps_user_date_meal on public.food_gaps (user_id, date, coalesce(meal, ''));
+
+-- 既有 v2 只需執行下列餐別更新。v1 升級會沿用舊表，也要更新兩張表的檢查條件。
+alter table public.food_logs
+  drop constraint if exists food_logs_meal_check,
+  add constraint food_logs_meal_check check (meal in ('早餐','午餐','晚餐','點心','飲料','宵夜'));
+alter table public.food_gaps
+  drop constraint if exists food_gaps_meal_check,
+  add constraint food_gaps_meal_check check (meal in ('早餐','午餐','晚餐','點心','飲料','宵夜'));
 
 -- ---------- updated_at 觸發器與權限 ----------
 do $$
