@@ -313,7 +313,7 @@ function CardioSheet({
   const [max, setMax] = useState<number | null>(null)
   return (
     <Sheet title={`記錄 ${ex.name}`} onClose={onClose}>
-      <TrainingScene poses={posesFor(ex.name)} />
+      <TrainingScene poses={posesFor(ex.name, db.category.get(ex.category_id)?.name)} />
       <Stepper label="分鐘" value={min} step={5} min={0} allowEmpty onChange={setMin} />
       <Stepper integer label="平均心率" value={avg} step={1} min={20} max={250} allowEmpty onChange={setAvg} />
       <Stepper integer label="最大心率" value={max} step={1} min={20} max={250} allowEmpty onChange={setMax} />
