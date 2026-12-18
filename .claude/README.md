@@ -28,8 +28,8 @@
 | 副本 | 對應檔案 | 最後同步 |
 |---|---|---|
 | ChatGPT 私人操作指示 | fit-log-instructions.txt | 2026-12-18（已核對公開版，私人帳號以占位符代替） |
-| ChatGPT Garmin 每日同步 | schedules/fit-log-garmin.md | 待核對 |
-| ChatGPT 月報排程 | schedules/fit-log-monthly-report.md | 待核對 |
+| ChatGPT Garmin 每日同步 | schedules/fit-log-garmin.md | 2026-12-19（已核對共用任務與去識別化備份） |
+| ChatGPT 月報排程 | schedules/fit-log-monthly-report.md | 2026-12-19（已核對共用任務與去識別化備份） |
 | Claude 月報排程（停用） | schedules/fit-log-monthly-report.md | 待同步 |
 | Claude 帳號 skill：fit-log-food | skills/fit-log-food/SKILL.md | 2026-12-18（舊版，直接入帳與失敗草稿規則待同步） |
 | Claude 帳號 skill：fit-log-monthly-report | skills/fit-log-monthly-report/SKILL.md | 2026-12-18（帳號內舊的 fit-log-weekly-report 應刪除） |
