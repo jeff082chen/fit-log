@@ -17,7 +17,7 @@ Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-lo
 
 ## 連線
 
-- Supabase 專案 id：`pagfhiqhoxschnzwnbak`。用 Supabase 連接器的 `execute_sql` 讀寫（工具未載入時先用 ToolSearch 載入；沒有連接器時，請使用者連接 Supabase，不要改用其他方式）。
+- Supabase 專案 id：`pagfhiqhoxschnzwnbak`。用 Supabase 連接器執行 SQL 的工具讀寫（例如 Supabase MCP 的 `execute_sql`；平台需要先載入工具時先載入；沒有連接器時，請使用者連接 Supabase，不要改用其他方式）。
 - 不要索取或使用 service_role／secret key。
 - 這個 skill 只讀寫 `food_logs` 與 `food_gaps` 的資料列（查詢時可以讀 `body_metrics` 與 `settings`）。要改資料表結構、函式或權限時，先修改儲存庫的 `supabase/schema.sql`，把要執行的 SQL 列給使用者確認後才執行。
 - 使用經確認的個人帳號 UUID，缺少可信帳號對應時先確認，不列出全部帳號。下方 `<user_id>` 只在私下執行時代入。每個讀取、更新和刪除都同時限定 user_id，寫入指定相同 user_id。動態輸入安全引用，避免把品名當作 SQL。

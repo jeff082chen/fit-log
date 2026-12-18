@@ -219,7 +219,7 @@ create table if not exists public.body_metrics (
 );
 create index if not exists body_metrics_user_date on public.body_metrics (user_id, date);
 
--- ---------- 飲食紀錄（由 Claude 的 fit-log-food skill 寫入，App 可編輯）----------
+-- ---------- 飲食紀錄（由 AI 助理依 fit-log-food skill 寫入，App 可編輯）----------
 -- 一列 = 一餐中的一項食物。營養素單位：克（sodium_mg 為毫克）；null = 不知道（不是 0）。
 -- source：標示 = 包裝營養標示；官方 = 店家公布的營養資料；估算 = 依照片與描述估計
 -- client_id：App 新增時由前端產生，讓離線補送不會重複寫入（skill 寫入時為 null）
@@ -289,7 +289,7 @@ begin
 end $$;
 
 -- ============================================================
--- 給 Claude 與匯出使用的平面資料：一列一組
+-- 給 AI 助理查詢與月報使用的平面資料：一列一組（不在 App 匯出檔內）
 -- ============================================================
 -- 有效負重 effective_load = kg + bw_factor × 當次體重（無法計算時為 null）。
 -- at_plan_weight：這組的 kg 等於計畫重量（累積期為 W；適應期為 W′）。
