@@ -90,7 +90,7 @@ export default function MealTools({ date: selectedDate, onAdd }: { date: string;
         </button>
       </div>
       {mode && (
-        <Sheet onClose={() => setMode(null)} title={fmtDate(date) + ' · ' + { ai: 'AI 餐點草稿', recent: '最近吃過', gap: '標記漏記' }[mode]}>
+        <Sheet onClose={() => setMode(null)} title={fmtDate(date) + ' · ' + { ai: 'AI 辨識', recent: '最近吃過', gap: '標記漏記' }[mode]}>
           {mode === 'gap' ? (
             <>
               <p className="small muted">有吃但沒記到才標記。這一天將排除於平均與趨勢。</p>
@@ -110,12 +110,12 @@ export default function MealTools({ date: selectedDate, onAdd }: { date: string;
             <>
               {mode === 'ai' && (
                 <>
-                  <p className="small">複製指示，和照片或文字一起交給 AI 助理。貼回 JSON，核對後再存。若已在對話中直接記帳，請勿重複匯入。</p>
+                  <p className="small">把指示和餐點照片或文字交給 AI 助理。已連接 Fit Log 的助理會直接入帳並回查，成功後不用再貼回。</p>
                   <button
                     className="ghost"
                     onClick={async () => {
                       try {
-                        await navigator.clipboard.writeText(photoPrompt)
+                        await navigator.clipboard.writeText(photoPrompt(date))
                         toast('已複製辨識指示')
                       } catch {
                         setShow(true)
@@ -126,11 +126,12 @@ export default function MealTools({ date: selectedDate, onAdd }: { date: string;
                   </button>
                   <details open={show} onToggle={(e) => setShow(e.currentTarget.open)}>
                     <summary>查看或手動複製</summary>
-                    <textarea readOnly value={photoPrompt} onFocus={(e) => e.target.select()} />
+                    <textarea readOnly value={photoPrompt(date)} onFocus={(e) => e.target.select()} />
                   </details>
+                  <p className="small">只有確認寫入失敗時，才貼上未入帳品項的 JSON。若狀態待確認，請先回查，避免重複記錄。</p>
                   <textarea
                     aria-label="AI 辨識結果"
-                    placeholder="貼上 AI 回傳的 JSON 陣列"
+                    placeholder="貼上未入帳品項的 JSON 陣列"
                     rows={3}
                     value={raw}
                     onChange={(e) => {

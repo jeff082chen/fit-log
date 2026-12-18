@@ -1,4 +1,6 @@
-import { copyDraft, parseDraft, scaleDraft, prepareMeal, draftIssues, recentFoods } from './foodDraft'
+import { copyDraft, parseDraft, scaleDraft, prepareMeal, draftIssues, recentFoods, photoPrompt } from './foodDraft'
+import instructions from '../../.claude/fit-log-instructions.txt?raw'
+import foodSkill from '../../.claude/skills/fit-log-food/SKILL.md?raw'
 import { describe, expect, it } from 'vitest'
 import { analyzeBody, ageAt } from './body'
 import { addDays, avgDays, foodDays, gapLabel, goalProgress, groupMeals, isComplete, macroPct, rollingKcal, type FoodLog } from './nutrition'
@@ -115,6 +117,24 @@ describe('飲食', () => {
 })
 
 describe('飲食資料品質', () => {
+  it('補記指示帶入所選日期，公開指示與複製內容不含私人 UUID', () => {
+    const prompt = photoPrompt('2026-12-11')
+    expect(prompt).toContain('2026-12-11')
+    expect(instructions).toContain('User ID：<FIT_LOG_USER_ID>')
+    for (const source of [instructions, foodSkill, prompt]) {
+      expect(source).not.toMatch(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i)
+      expect(source).toContain('入帳狀態待確認')
+    }
+  })
+  it('操作指示、飲食 skill 與網站失敗草稿的範例一致且可匯入', () => {
+    const example = (source: string) => source.split('\n').find((line) => line.startsWith('[{')) ?? ''
+    const raw = example(instructions)
+    expect(example(foodSkill)).toBe(raw)
+    expect(example(photoPrompt('2026-12-11'))).toBe(raw)
+    const [f] = parseDraft('```json\n' + raw + '\n```')
+    expect(draftIssues(f)).toEqual([])
+    expect(f).toMatchObject({ fiber_g: 0, sodium_mg: null, extra: { portion_confidence: '中' } })
+  })
   it('按營養素分開使用有效日，保留真正的零，漏記日全排除', () => {
     const days = foodDays(
       [F(1, 'd1', 520, 50, null, 40), F(2, 'd1', 100, null, 1, 10), F(3, 'd2', 200, 0, null, 20), F(4, 'd3', 250, 80, 12, 40)],

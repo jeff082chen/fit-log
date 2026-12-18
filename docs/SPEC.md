@@ -29,7 +29,7 @@ src/
 │  ├─ presets.ts    新動作的預設值
 │  ├─ body.ts       年齡、除脂體重、FFMI
 │  ├─ nutrition.ts  飲食合計、目標進度、平均與趨勢
-│  └─ foodDraft.ts  AI 草稿指示、解析、份量換算與核對提示
+│  └─ foodDraft.ts  AI 記錄指示、失敗草稿解析、份量換算與核對提示
 ├─ data/          資料層
 │  ├─ store.ts      本機優先的 Store：記憶體狀態＋操作佇列
 │  ├─ persist.ts    IndexedDB 保存
@@ -142,7 +142,7 @@ docs/             需求、規格、使用說明、資料說明
   - `apply_plan(p_exercise, p_plan, p_event)`：更新動作計畫並寫入事件。
   - `commit_workout_ops(p_ops)` 將開始、結束與計畫連動等多筆操作各自包成交易。
   - `restore_backup(p_data)` 先檢查設定與全部 13 份陣列，再刪除使用者全部訓練、身體與飲食資料，換成備份內容。
-- **飲食紀錄**。food_logs 可由對話或 App 寫入，food_gaps 由兩者標記或解除。AI 回貼草稿先在本機解析，只接受白名單欄位，核對後整餐以一個多列請求寫入。每項有獨立 client_id，離線重送時沿用。
+- **飲食紀錄**。分享實際餐點預設由助理查重、直接寫入 food_logs 並回讀，單純詢問或只估算不入帳。網站複製指示時帶入所選日期，不帶帳號。新增失敗且確定未入帳的品項才能轉成 JSON，逾時未確認、已入帳或更正失敗均不可轉成新增草稿。App 在本機解析回貼的白名單欄位，人工核對後以多列請求寫入。只有 App 新增的品項帶獨立 client_id，離線重送沿用。漏記標記使用 food_gaps。
 
 ## 8. 匯出、還原與遷移
 

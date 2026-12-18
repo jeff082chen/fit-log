@@ -18,7 +18,7 @@
 | [月報 skill](.claude/skills/fit-log-monthly-report/SKILL.md) | AI 助理 | 查詢資料庫產生每月摘要 |
 | [月報排程](.claude/schedules/fit-log-monthly-report.md) | AI 助理 | 每月 1 日台北時間 07:53 自動產生上個完整曆月的月報，備份遮蔽個人識別碼 |
 
-skill 與排程以本 repo 為正本，目前由哪個 AI 平台執行、各平台副本的同步狀態，記在 [.claude/README.md](.claude/README.md)。餐點可以在對話中記錄，也能從飲食頁複製辨識指示，貼回草稿再核對。
+[操作指示](.claude/fit-log-instructions.txt)、skill 與排程以本 repo 為正本，各平台副本的同步狀態記在 [.claude/README.md](.claude/README.md)。餐點可在對話中記錄，也能從飲食頁複製辨識指示。AI 助理直接寫入並回讀驗證，只有確認新增失敗的品項才需要回貼 JSON。
 
 ## 功能
 

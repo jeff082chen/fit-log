@@ -2,6 +2,7 @@
 
 | 路徑 | 內容 |
 |---|---|
+| [fit-log-instructions.txt](fit-log-instructions.txt) | 合併版操作指示，包含直接入帳、失敗時的 JSON 格式、分析與月報。公開版以 `<FIT_LOG_USER_ID>` 代替本人帳號。 |
 | [skills/fit-log-food/SKILL.md](skills/fit-log-food/SKILL.md) | 飲食紀錄：依照片與文字估算熱量與營養素，寫入 `food_logs`／`food_gaps` |
 | [skills/fit-log-monthly-report/SKILL.md](skills/fit-log-monthly-report/SKILL.md) | 月報：唯讀查詢，整理訓練、Cycle、身體組成與飲食 |
 | [schedules/fit-log-monthly-report.md](schedules/fit-log-monthly-report.md) | 每月 1 日台北時間 07:53 自動產生月報的排程定義 |
@@ -16,21 +17,22 @@
 |---|---|---|
 | 月報排程 | ChatGPT 排程任務 | Claude：有一個停用中的排程，內容是否已同步見下方同步表；啟用前須填入本人帳號 UUID |
 | 飲食紀錄（對話直接寫入） | 任一已連接 Supabase 的 AI 助理 | — |
-| 網站「AI 辨識」草稿 | 任一 AI 助理（使用者貼上指示） | — |
+| 網站「AI 辨識」 | 使用者複製指示交給 AI 助理 | 直接入帳，只有確認新增失敗的品項可回貼草稿 |
 
 ## 正本與同步
 
-本 repo 是所有平台的唯一正本。任何平台上的副本（帳號裡的 skill、排程任務內文）都必須從這裡同步，差異只允許：frontmatter 的引號寫法、排程內文在私人副本填回的本人帳號 UUID（repo 以 `<FIT_LOG_USER_ID>` 占位），以及排程指示中標明為「平台差異」的段落。skill 不含 UUID，範例中的 `<user_id>`、`:uid` 只在執行時代入，不寫進副本。修改流程：先改 repo 並合併，再更新各平台的副本，最後在下表記錄同步日期。修改 repo 不會自動更新任何平台。
+本 repo 是各平台的正本。合併版操作指示與排程的私人副本才可將 `<FIT_LOG_USER_ID>` 換成已核對的本人帳號。除此之外，副本只允許 frontmatter 引號寫法與排程「平台差異」段落不同。skill 不含 UUID，範例中的 `<user_id>`、`:uid` 只在執行時代入，不寫進副本。先改 repo 並合併，再更新各平台副本，最後記錄同步日期。修改 repo 不會自動更新各平台帳號裡的副本。
 
 | 副本 | 對應檔案 | 最後同步 |
 |---|---|---|
+| ChatGPT 私人操作指示 | fit-log-instructions.txt | 2026-12-18（已核對公開版，私人帳號以占位符代替） |
 | ChatGPT 月報排程 | schedules/fit-log-monthly-report.md | 2026-12-18（已回讀核對，私人排程已填入本人帳號） |
 | Claude 月報排程（停用） | schedules/fit-log-monthly-report.md | 待同步 |
-| Claude 帳號 skill：fit-log-food | skills/fit-log-food/SKILL.md | 2026-12-18 |
+| Claude 帳號 skill：fit-log-food | skills/fit-log-food/SKILL.md | 2026-12-18（舊版，直接入帳與失敗草稿規則待同步） |
 | Claude 帳號 skill：fit-log-monthly-report | skills/fit-log-monthly-report/SKILL.md | 2026-12-18（帳號內舊的 fit-log-weekly-report 應刪除） |
 
-## 飲食的兩種記錄方式
+## 飲食紀錄
 
-直接記錄餐點的操作說明與唯讀月報查詢範例保留在 skills 目錄。網站「AI 辨識」使用 `src/domain/foodDraft.ts` 中的獨立草稿指示。直接寫入和回貼草稿二選一，避免重複。
+對話和網站「AI 辨識」採用相同順序。先查重、直接寫入、回讀驗證。只為新增失敗且確定未入帳的品項產生 JSON。結果不明先回查，成功或待確認的品項都不得回貼。網站複製的指示見 `src/domain/foodDraft.ts`，只包含選取日期和通用操作規則，不帶入私人帳號。
 
 GitHub 不執行排程，也不儲存個人報告。
