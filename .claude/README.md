@@ -24,7 +24,7 @@
 
 | 副本 | 對應檔案 | 最後同步 |
 |---|---|---|
-| ChatGPT 月報排程 | schedules/fit-log-monthly-report.md | 2026-12-17（之後 repo 的排程指示已改為中立寫法，並調整 e1RM、舊計畫推定、停滯與銜接組規則，尚未重新貼上） |
+| ChatGPT 月報排程 | schedules/fit-log-monthly-report.md | 2026-12-18（已回讀核對，私人排程已填入本人帳號） |
 | Claude 月報排程（停用） | schedules/fit-log-monthly-report.md | 待同步 |
 | Claude 帳號 skill：fit-log-food | skills/fit-log-food/SKILL.md | 2026-12-18 |
 | Claude 帳號 skill：fit-log-monthly-report | skills/fit-log-monthly-report/SKILL.md | 2026-12-18（帳號內舊的 fit-log-weekly-report 應刪除） |

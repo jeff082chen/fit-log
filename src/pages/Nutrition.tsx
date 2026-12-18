@@ -133,7 +133,9 @@ export default function Nutrition() {
                   className="link-btn"
                   onClick={() => {
                     resolveGap(store, x.id)
-                    toast(`已解除${gapLabel(x.meal)}的漏記標記，這天重新納入統計`, () => markGap(store, x.date, x.meal, x.note))
+                    const remaining = dayGaps.length - 1
+                    const hint = remaining ? `，當天還有 ${remaining} 筆漏記` : ''
+                    toast(`已解除${gapLabel(x.meal)}的漏記標記${hint}`, () => markGap(store, x.date, x.meal, x.note))
                   }}
                 >
                   解除標記

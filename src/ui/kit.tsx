@@ -151,8 +151,9 @@ export function ToastHost() {
         <button
           className="toast-undo"
           onClick={() => {
-            msg.undo!()
+            // 先關閉舊提示，保留復原失敗時送出的新訊息。
             setMsg(null)
+            msg.undo!()
           }}
         >
           復原
