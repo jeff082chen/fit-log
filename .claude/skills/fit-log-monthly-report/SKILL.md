@@ -1,6 +1,6 @@
 ---
 name: fit-log-monthly-report
-description: 使用者要 Fit Log 的月報、本月或某段期間的訓練／身體組成／飲食摘要時使用：查詢 Supabase 後整理訓練量、達標與加重進度、Cycle、體重與體組成趨勢、飲食平均。
+description: 使用者要 Fit Log 的月報、本月或某段期間的訓練／身體組成／飲食摘要時使用：查詢 Supabase 後整理訓練量、達標與加重進度、Cycle、體重與體組成趨勢、飲食平均、Garmin 活動與恢復。
 ---
 
 # Fit Log 月報
@@ -156,6 +156,28 @@ order by l.exercise,l.date,s.started_at,l.entry_id,l.idx,l.side;
 
 第 8 個查詢依 `docs/SPEC.md` 第 5 節計算：`routines_from` 以後的日子，依當次 `entries.plan.routines` 判定，缺快照時才回查啟用動作。每個必做動作當天都有完整正式組才算完成，單邊要同組左右配對；之前的日子只看 `cycle_credits`。同一天同一課表只算一次。下一輪由 App 在完成後的下一個有紀錄日子自動建立，所以本輪可能已經全部完成、只是還沒開新的一輪。
 
+### Garmin 活動與恢復
+
+獨立查詢 garmin.daily，依同一帳號、日期與曆月彙總，先依日彙整其他資料再關聯，不直接連接多筆組或品項。列各月日曆天數、day_ok 有效天數、部分摘要與缺日、最新有效日期。day_ok 只代表摘要跨度至少 23 小時，不保證全程配戴。步數、總消耗與活動消耗（kcal）、中等與高強度分鐘、靜息心率（bpm）、平均壓力及 Body Battery 每日低點與高點，僅用 day_ok 且該欄有值的日期，列日均與各自樣本數。睡眠時數（sleep_s/3600.0）、睡眠分數、夜間 HRV（hrv_ms，毫秒）按 Garmin 歸屬日獨立統計各自非空天數與均值，不要求 day_ok，不以 hrv_7d_ms 代替。無資料或查詢失敗註明限制，其他領域照常產出。訓練量依 Fit Log，不把手錶強度分鐘重複計入。總消耗已含活動消耗，不另加運動熱量。只在雙方有效日比較有紀錄且未標漏記的熱量攝取與 Garmin 估算總消耗，列配對天數與平均差，不能視為真實熱量赤字。樣本足夠才比較訓練日和未記訓練日的隔夜睡眠與 HRV（配對次日，兩日均限同月），列樣本數、差異及可能干擾，不推斷因果、不診斷、不自動調整目標。
+
+基礎查詢如下，其餘欄位依[資料定義](../../schedules/fit-log-garmin.md)套用同樣的篩選與分母。網站匯出檔不含這份私有資料。
+
+```sql
+select date_trunc('month',date)::date as month_start,
+       count(*) filter (where day_ok) as valid_days,
+       count(*) filter (where not day_ok) as partial_days,
+       max(date) filter (where day_ok) as latest_day,
+       count(steps) filter (where day_ok) as steps_n,
+       avg(steps) filter (where day_ok) as steps_mean,
+       count(total_kcal) filter (where day_ok) as energy_n,
+       avg(total_kcal) filter (where day_ok) as energy_mean,
+       count(sleep_s) as sleep_n, avg(sleep_s)/3600.0 as sleep_hours,
+       count(hrv_ms) as hrv_n, avg(hrv_ms) as hrv_mean
+from garmin.daily
+where user_id = :uid and date between :from and :to
+group by 1 order by 1;
+```
+
 ## 判讀規則
 
 - **已達標**：累積期（`plan_next_weight` 為 null）計畫重量下至少 S 組（`n_at_plan` ≥ `plan_sets`，單邊為兩倍且左右組序相符）、每側前 S 組都達上限，且最後一組沒有力竭（`failure_blocks_increase` 開啟時）。動作目前計畫仍等於那次的計畫，代表使用者還沒調整。額外組不得影響這個判斷，核對逐組值和末組力竭，不能只看 all_top。
@@ -177,6 +199,7 @@ order by l.exercise,l.date,s.started_at,l.entry_id,l.idx,l.side;
 2. **Cycle**：截至報告月末的各課表進度、各類別距上次訓練天數、已完成輪平均長度與樣本數。每項先封頂再加總，未完成輪不混入平均。
 3. **身體組成**：最近一次數值與期間變化。
 4. **飲食**：各營養素有效天數、平均熱量與三大營養素、蛋白質 g/kg、和目標的差距。
-5. **建議**：最多三點，必須有資料支持；資料不足時直說。
+5. **Garmin 活動與恢復**列各指標覆蓋率、有效日統計與可驗證的跨領域觀察。
+6. **建議**：最多三點，必須有資料支持；資料不足時直說。
 
 結論的確定程度要和資料量相稱，不要把一週的波動說成趨勢。使用者要求時才把月報寫成文件或檔案。
