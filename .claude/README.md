@@ -16,8 +16,8 @@
 
 | 項目 | 目前平台 | 其他平台的狀態 |
 |---|---|---|
-| Garmin 每日同步 | ChatGPT 排程任務 | Garmin by Geekist 唯讀，Supabase 限定匯入函式 |
-| 月報排程 | ChatGPT 排程任務 | Claude：有一個停用中的排程，內容是否已同步見下方同步表；啟用前須填入本人帳號 UUID |
+| Garmin 每日同步 | ChatGPT 與月報共用每日 07:53 任務 | Garmin by Geekist 唯讀，Supabase 限定匯入函式 |
+| 月報排程 | ChatGPT 每月 1 日同步後執行 | Claude：有一個停用中的排程，內容是否已同步見下方同步表；啟用前須填入本人帳號 UUID |
 | 飲食紀錄（對話直接寫入） | 任一已連接 Supabase 的 AI 助理 | — |
 | 網站「AI 辨識」 | 使用者複製指示交給 AI 助理 | 直接入帳，只有確認新增失敗的品項可回貼草稿 |
 

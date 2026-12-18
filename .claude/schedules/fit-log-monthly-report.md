@@ -1,5 +1,7 @@
 # Fit Log 月報
 
+本檔是[共用排程](fit-log-garmin.md)的 B 段，僅於每月 1 日執行。下方月頻設定僅供日後拆回獨立月報時使用，不可與共用排程同時啟用。
+
 正式月報排程的指示，2026-12-17 起取代週報。每月 1 日台北時間 07:53 分析上個完整曆月。首次為 2027-01-01，分析 2026 年 12 月。不另跑週報。
 
 指示本身不限定平台。目前由哪個 AI 平台執行、各平台副本最後同步的日期，記在 [.claude/README.md](../README.md)。
@@ -19,7 +21,7 @@ END:VEVENT
 
 | 平台 | 排程設定 | 報告出現的位置 | 其他 |
 |---|---|---|---|
-| ChatGPT | 排程任務，每月 1 日 07:53（Asia/Taipei） | 該排程任務的對話 | 需連接 Supabase connector；SQL 工具名稱以 connector 實際提供的為準 |
+| ChatGPT | 共用每日 07:53 任務，每月 1 日同步後產出（Asia/Taipei） | 該排程任務的對話 | 需連接 Supabase connector；SQL 工具名稱以 connector 實際提供的為準 |
 | Claude | 排程任務，cron `CRON_TZ=Asia/Taipei 53 7 1 * *` | Fit Log 專案中排程開啟的對話 | 需連接 Supabase 連接器；工具未載入時先用 ToolSearch 載入 |
 
 ```text
