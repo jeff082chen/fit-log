@@ -6,7 +6,7 @@ export type Meal = (typeof MEALS)[number]
 export const FOOD_SOURCES = ['標示', '官方', '估算'] as const
 export type FoodSource = (typeof FOOD_SOURCES)[number]
 
-/** 一列＝一餐中的一項食物（多半由 Claude 的 fit-log-food skill 寫入，App 可新增、修改、刪除）。營養素 null＝不知道（不是 0）。
+/** 一列＝一餐中的一項食物（多半由 AI 助理依 fit-log-food skill 寫入，App 可新增、修改、刪除）。營養素 null＝不知道（不是 0）。
  *  id：伺服器編號；App 新增、還沒同步的列為 "c:" + client_id */
 export interface FoodLog {
   id: number | string

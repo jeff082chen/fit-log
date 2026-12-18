@@ -48,7 +48,7 @@ function Signed({ userId, email }: { userId: string; email: string }) {
   useEffect(() => {
     const off = store.subscribe(() => setReady(store.ready))
     void store.start().finally(() => setReady(store.ready))
-    // 回到前景時同步，讓其他裝置或 Claude 寫入的資料（例如飲食紀錄）出現
+    // 回到前景時同步，讓其他裝置或 AI 助理寫入的資料（例如飲食紀錄）出現
     const onVisible = () => document.visibilityState === 'visible' && void store.sync()
     const onOnline = () => void store.sync()
     document.addEventListener('visibilitychange', onVisible)
