@@ -280,7 +280,9 @@ function Categories({ db }: { db: DB }) {
             {count(c.id) === 0 && (
               <button className="x" aria-label="刪除類別" onClick={() => {
                   deleteCategory(store, c.id)
-                  toast(`已刪除類別「${c.name}」`, () => restoreCategory(store, c))
+                  toast(`已刪除類別「${c.name}」`, () => {
+                    if (!restoreCategory(store, c)) toastError(`已有同名類別「${c.name}」，無法復原`)
+                  })
                 }}>
                 ×
               </button>

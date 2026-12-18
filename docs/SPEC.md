@@ -136,8 +136,8 @@ docs/             需求、規格、使用說明、資料說明
 
 ## 7. 資料庫（supabase/schema.sql）
 
-- 所有表都有 `user_id`（預設 `auth.uid()`）、`updated_at` 觸發器與 RLS「只能讀寫自己的資料」。訓練相關表的外鍵包含 `user_id`，避免跨帳號參照；例外是 `progression_events.entry_id` 只參照 `entries(id)`（`apply_plan` 與 `restore_backup` 另外檢查同帳號），飲食兩張表沒有外鍵。
-- **`set_log` view**：一列一組的平面表格，含日期、類別、動作、屬性、當時計畫、kg、有效負重、次數、秒數、力竭、`at_plan_weight`（在計畫重量下的正式組）、`is_bridge`（銜接組；只看 kg＝W 且有 next_weight，不看銜接開關，判斷時應以 `entries.plan.bridge_set` 為準）、`hit_top`（達到上限）。給 AI 助理查詢與月報使用。
+- 所有表都有 `user_id`（預設 `auth.uid()`）、`updated_at` 觸發器與 RLS「只能讀寫自己的資料」。表與表之間的業務外鍵包含 `user_id`，避免跨帳號參照；例外是 `progression_events.entry_id` 只參照 `entries(id)`（`apply_plan` 與 `restore_backup` 另外檢查同帳號）。`body_metrics`、`cycles`、`food_logs`、`food_gaps` 只參照 `auth.users`，沒有業務表外鍵。
+- **`set_log` view**：一列一組的平面表格，含日期、類別、動作、屬性、當時計畫、kg、有效負重、次數、秒數、力竭、`at_plan_weight`（在計畫重量下的正式組）、`is_bridge`（銜接組；只看 kg＝W 且有 next_weight，可能誤標（只有銜接開、S>1 時的第 1 組是銜接組；判斷時以當次 `entries.plan.bridge_set`（缺時回查 `settings.bridge_set`）、計畫組數與 `idx = 1` 為準））、`hit_top`（達到上限）。給 AI 助理查詢與月報使用。
 - **函式**（security invoker，在單一交易內完成）：
   - `apply_plan(p_exercise, p_plan, p_event)`：更新動作計畫並寫入事件。
   - `commit_workout_ops(p_ops)` 將開始、結束與計畫連動等多筆操作各自包成交易。

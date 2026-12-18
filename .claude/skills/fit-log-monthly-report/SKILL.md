@@ -116,7 +116,8 @@ select r.name, (cur.targets->>r.id::text)::int as target,
        (select count(*) from days where days.routine_id = r.id and days.date >= cur.start_date) as done
 from cur join routines r on cur.targets ? r.id::text where r.user_id=:uid order by r.sort;
 
--- 9. 各部位距上次訓練的天數（任何正式組都算，含有氧，與 App 一致）
+-- 9. 各部位距上次訓練的天數（任何正式組都算，含有氧與單側，計算規則同 App）。
+-- 與 App 的差異：類別改名後舊紀錄依快照名稱分列；App 只顯示含重訓動作的類別，純有氧類別請另列或略過。
 select category, max(date) as last_date, (:to)::date - max(date) as days_ago
 from set_log where user_id = :uid and date<=:to and kind = 'working'
 group by category order by last_date;
@@ -158,7 +159,7 @@ order by l.exercise,l.date,s.started_at,l.entry_id,l.idx,l.side;
 ## 判讀規則
 
 - **已達標**：累積期（`plan_next_weight` 為 null）計畫重量下至少 S 組（`n_at_plan` ≥ `plan_sets`，單邊為兩倍且左右組序相符）、每側前 S 組都達上限，且最後一組沒有力竭（`failure_blocks_increase` 開啟時）。動作目前計畫仍等於那次的計畫，代表使用者還沒調整。額外組不得影響這個判斷，核對逐組值和末組力竭，不能只看 all_top。
-- **適應中**：`plan_next_weight` 不為 null。計畫上只有第 1 組是用原重量 W 的銜接組，銜接開關關閉時沒有銜接組。`set_log.is_bridge` 只看「kg 等於 W 且有 next_weight」，不看銜接開關，關閉時仍可能把用 W 做的組標成 true；判斷是否有銜接組要看當次 `entries.plan->>'bridge_set'`（缺時回查 `settings.bridge_set`），不要只靠 `is_bridge`。
+- **適應中**：`plan_next_weight` 不為 null。只有銜接開且 S>1 時，第 1 組是用原重量 W 的銜接組；銜接關閉或 S=1 時沒有銜接組。`set_log.is_bridge` 只看「kg 等於 W 且有 next_weight」，不看銜接開關、組數與組序，所以銜接關閉、S=1，或用 W 多做了第 2 組以上時都可能誤標為 true。判斷銜接組要同時看當次 `entries.plan->>'bridge_set'`（缺時回查 `settings.bridge_set`）、`plan_sets` > 1 且 `idx = 1`，不要只靠 `is_bridge`。
 - `failure = true` 是使用者主觀判斷的力竭，不是失敗。熱身組（`kind = 'warmup'`）不計入任何統計。
 - 改版前的資料裡，有些日子只記了「做了哪個類別」或有氧而沒有細節，遷移後是一筆 `plan` 為 null、各值為 null 的正式組；僅計出席與舊制課表，不計入可確認的重訓組數。
 - 有效負重只用於比較訓練量；進步看同一動作的 kg 與次數。不計算 e1RM，也不當作次要參考。

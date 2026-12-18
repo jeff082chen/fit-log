@@ -10,7 +10,7 @@
 
 ## 目前的執行平台
 
-排程與 skill 可能在不同 AI 平台之間切換。這一節是「目前由哪個平台執行」的唯一紀錄，其他文件只寫「排程月報」並連到這裡；換平台時只改這一節。
+排程與 skill 可能在不同 AI 平台之間切換。這一節是「目前由哪個平台執行」的唯一紀錄，其他文件只寫「排程月報」並指向這裡；換平台時只改這一節。
 
 | 項目 | 目前平台 | 其他平台的狀態 |
 |---|---|---|
@@ -24,7 +24,7 @@
 
 | 副本 | 對應檔案 | 最後同步 |
 |---|---|---|
-| ChatGPT 月報排程 | schedules/fit-log-monthly-report.md | 2026-12-17（本 repo 調整為中立寫法後尚未重新貼上） |
+| ChatGPT 月報排程 | schedules/fit-log-monthly-report.md | 2026-12-17（之後 repo 的排程指示已改為中立寫法，並調整 e1RM、舊計畫推定、停滯與銜接組規則，尚未重新貼上） |
 | Claude 月報排程（停用） | schedules/fit-log-monthly-report.md | 待同步 |
 | Claude 帳號 skill：fit-log-food | skills/fit-log-food/SKILL.md | 待同步 |
 | Claude 帳號 skill：fit-log-monthly-report | skills/fit-log-monthly-report/SKILL.md | 待同步（帳號內舊的 fit-log-weekly-report 應刪除） |

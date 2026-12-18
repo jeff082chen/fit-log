@@ -302,9 +302,12 @@ export function deleteCategory(store: Store, id: string) {
   store.dispatch({ kind: 'delete', table: 'categories', ids: [id] })
 }
 
-/** 復原刪除的類別：以原 id、名稱與排序重新寫入。 */
-export function restoreCategory(store: Store, c: Category) {
+/** 復原刪除的類別：以原 id、名稱與排序重新寫入。期間已新增同名類別時不復原（類別名稱不可重複），回傳 false。 */
+export function restoreCategory(store: Store, c: Category): boolean {
+  const others = [...store.state.tables.categories.values()] as unknown as Category[]
+  if (others.some((x) => x.id !== c.id && x.name === c.name)) return false
   store.dispatch({ kind: 'upsert', table: 'categories', rows: [asRow({ id: c.id, name: c.name, sort: c.sort })] })
+  return true
 }
 
 export function createRoutine(store: Store, db: DB, name: string): string {

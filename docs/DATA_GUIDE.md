@@ -59,7 +59,7 @@ AI 草稿可能以 extra.origin 記錄輸入方式，以 extra.portion_confidenc
 
 ## 直接查資料庫時
 
-Supabase 另有 `set_log` view：一列一組，已經合併日期、類別、動作屬性、當時計畫、有效負重（`effective_load`），以及 `at_plan_weight`（計畫重量下的正式組）、`is_bridge`（銜接組；只看 kg＝W 且有 next_weight，不看銜接開關，銜接關閉時可能誤標，應以 `entries.plan.bridge_set` 為準）、`hit_top`（達到範圍上限）。查詢訓練時優先用它，不必自己 join。
+Supabase 另有 `set_log` view：一列一組，已經合併日期、類別、動作屬性、當時計畫、有效負重（`effective_load`），以及 `at_plan_weight`（計畫重量下的正式組）、`is_bridge`（銜接組；只看 kg＝W 且有 next_weight，可能誤標（只有銜接開、S>1 時的第 1 組是銜接組；判斷時以當次 `entries.plan.bridge_set`（缺時回查 `settings.bridge_set`）、計畫組數與 `idx = 1` 為準））、`hit_top`（達到範圍上限）。查詢訓練時優先用它，不必自己 join。
 
 ## 計算方式
 
