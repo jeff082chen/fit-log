@@ -157,3 +157,8 @@ describe('Garmin 匯入', () => {
     expect(await parseFiles([new File(['!'], 'bad.json')], today)).toMatchObject({ rows: [], failed: 1 })
   })
 })
+
+it('健康頁補匯涵蓋 Fit Log 最早的十月紀錄', () => {
+  const rows = [{ date: '2026-10-01', steps: 80 }, { date: '2026-11-30', steps: 90 }]
+  expect(combine(rows, today).rows).toEqual([...rows].reverse())
+})

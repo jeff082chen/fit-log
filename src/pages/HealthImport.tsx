@@ -147,7 +147,7 @@ export default function HealthImport({
             </button>
             {!days && <p>請先連線讀取現有紀錄，才能預覽差異。</p>}
             <div className="health-note">
-              只選自己的匯出檔。原檔留在裝置，確認後只傳選取日期的健康數值。可補最近 366 天至昨天，最早自 2026/12/1 起。
+              只選自己的匯出檔。原檔留在裝置，確認後只傳選取日期的健康數值。可補最近 366 天至昨天，最早自 2026/10/1 起。
             </div>
             {status && <p role="status">{status}</p>}
             {parsed && (

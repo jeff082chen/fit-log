@@ -46,7 +46,7 @@ begin
     then raise exception 'Invalid Garmin metrics'; end if;
     next_day := jsonb_populate_record(null::garmin.daily, item);
     if next_day.date is null or next_day.date = last_date
-       or next_day.date < greatest(date '2026-12-01',today - 366) or next_day.date >= today
+       or next_day.date < greatest(date '2026-10-01',today - 366) or next_day.date >= today
     then raise exception 'Invalid Garmin date'; end if;
     last_date := next_day.date;
     -- Concurrent inserts wait here. Re-read the winner instead of overwriting it.

@@ -122,7 +122,7 @@ export default function Health() {
   const focus = dates.includes(selected) ? selected : (dates.findLast((d) => reading(records.get(d), metric) != null) ?? end)
   const chosen = records.get(focus)
   const row = records.get(detail)
-  const earliest = before(now, 366) > '2026-12-01' ? before(now, 366) : '2026-12-01'
+  const earliest = before(now, 366) > '2026-10-01' ? before(now, 366) : '2026-10-01'
   const summary = !latest ? '尚無全天摘要' : latest.date === yesterday ? '已涵蓋昨天' : '全天摘要至 ' + fmtDate(latest.date)
   const nights = dates.filter((d) => training.has(before(d, 1))).map((d) => records.get(d)?.sleep_s)
   const afterTraining = mean(nights)

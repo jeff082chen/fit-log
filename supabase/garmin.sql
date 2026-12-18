@@ -51,7 +51,7 @@ begin
   if exists (
     select 1 from jsonb_array_elements(p_days) d
     where (d->>'date')::date >= (now() at time zone 'Asia/Taipei')::date
-       or (d->>'date')::date < date '2026-12-01'
+       or (d->>'date')::date < date '2026-10-01'
        or (d->>'date') is null
        or exists (select 1 from jsonb_each(d) e where e.key <> 'date'
             and (e.key <> all(array['duration_ms','steps','distance_m','moderate_min','vigorous_min','active_kcal','total_kcal','resting_hr','max_hr','stress_avg','bb_low','bb_high','resp_avg','sleep_s','deep_s','rem_s','awake_s','sleep_score','hrv_ms','hrv_7d_ms'])

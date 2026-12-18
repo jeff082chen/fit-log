@@ -160,7 +160,7 @@ export function fromFit(bytes: Uint8Array) {
 }
 
 export function combine(inputs: Reading[], today: string) {
-  const first = [addDays(today, -366), '2026-12-01'].sort().at(-1)!
+  const first = [addDays(today, -366), '2026-10-01'].sort().at(-1)!
   const rows = new Map<string, Reading>(),
     conflict = new Set<string>(),
     outside = new Set<string>()
