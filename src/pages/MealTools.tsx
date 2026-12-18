@@ -110,7 +110,7 @@ export default function MealTools({ date: selectedDate, onAdd }: { date: string;
             <>
               {mode === 'ai' && (
                 <>
-                  <p className="small">複製指示，和照片或文字一起交給 ChatGPT。貼回 JSON，核對後再存。若已在對話中直接記帳，請勿重複匯入。</p>
+                  <p className="small">複製指示，和照片或文字一起交給 AI 助理。貼回 JSON，核對後再存。若已在對話中直接記帳，請勿重複匯入。</p>
                   <button
                     className="ghost"
                     onClick={async () => {

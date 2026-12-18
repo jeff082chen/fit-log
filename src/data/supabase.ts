@@ -86,9 +86,9 @@ export const supabaseBackend: Backend = {
       case 'upsert': {
         if (op.table === 'food_gaps') {
           for (const row of op.rows) {
-            const { date, meal } = row
-            // 同日同餐已有標記時保留舊備註。查回該筆後才認定重送成功。
-            const res = await supabase.from('food_gaps').insert({ date, meal })
+            const { date, meal, note } = row
+            // 同日同餐已有標記時保留舊備註。查回該筆後才認定重送成功。復原解除時帶回原備註。
+            const res = await supabase.from('food_gaps').insert({ date, meal, note: note ?? null })
             if (res.error?.code === '23505') {
               const q = supabase.from('food_gaps').select('id').eq('date', date)
               await check((meal == null ? q.is('meal', null) : q.eq('meal', meal)).single())

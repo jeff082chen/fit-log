@@ -7,6 +7,7 @@ import {
   createCategory,
   createRoutine,
   deleteCategory,
+  restoreCategory,
   deleteRoutine,
   removeRoutineItem,
   saveSettings,
@@ -277,7 +278,12 @@ function Categories({ db }: { db: DB }) {
               last={i === db.categories.length - 1}
             />
             {count(c.id) === 0 && (
-              <button className="x" aria-label="刪除類別" onClick={() => deleteCategory(store, c.id)}>
+              <button className="x" aria-label="刪除類別" onClick={() => {
+                  deleteCategory(store, c.id)
+                  toast(`已刪除類別「${c.name}」`, () => {
+                    if (!restoreCategory(store, c)) toastError(`已有同名類別「${c.name}」，無法復原`)
+                  })
+                }}>
                 ×
               </button>
             )}
@@ -423,7 +429,7 @@ function DataCard() {
   return (
     <section className="card">
       <h2>資料</h2>
-      <p className="muted small">匯出檔是 JSON，內含資料說明，可以直接交給 Claude 等工具分析，也能用來還原。</p>
+      <p className="muted small">匯出檔是 JSON，內含資料說明，可以直接交給 AI 助理或其他工具分析，也能用來還原。</p>
       <div className="row gap">
         <button className="grow ghost" onClick={exportNow}>
           匯出 JSON

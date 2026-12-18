@@ -17,7 +17,7 @@ Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-lo
 
 ## 連線
 
-- Supabase 專案 id：`pagfhiqhoxschnzwnbak`。用 Supabase 連接器的 `execute_sql` 讀寫（工具未載入時先用 ToolSearch 載入；沒有連接器時，請使用者連接 Supabase，不要改用其他方式）。
+- Supabase 專案 id：`pagfhiqhoxschnzwnbak`。用 Supabase 連接器執行 SQL 的工具讀寫（例如 Supabase MCP 的 `execute_sql`；平台需要先載入工具時先載入；沒有連接器時，請使用者連接 Supabase，不要改用其他方式）。
 - 不要索取或使用 service_role／secret key。
 - 這個 skill 只讀寫 `food_logs` 與 `food_gaps` 的資料列（查詢時可以讀 `body_metrics` 與 `settings`）。要改資料表結構、函式或權限時，先修改儲存庫的 `supabase/schema.sql`，把要執行的 SQL 列給使用者確認後才執行。
 - 使用經確認的個人帳號 UUID，缺少可信帳號對應時先確認，不列出全部帳號。下方 `<user_id>` 只在私下執行時代入。每個讀取、更新和刪除都同時限定 user_id，寫入指定相同 user_id。動態輸入安全引用，避免把品名當作 SQL。
@@ -33,8 +33,8 @@ Fit Log（https://jeff082chen.github.io/fit-log/ ，程式碼 jeff082chen/fit-lo
 | `kcal` | 必填，≥ 0 |
 | `protein_g`、`fat_g`、`sat_fat_g`、`carbs_g`、`sugar_g`、`fiber_g` | 克 |
 | `sodium_mg` | 毫克 |
-| `extra` jsonb | 其他營養素，鍵名以單位結尾：`{"cholesterol_mg":150,"trans_fat_g":0.2,"calcium_mg":200}` |
-| `source` | `標示`（包裝營養標示）／`官方`（店家公布資料）／`估算`（依照片與描述） |
+| `extra` jsonb | 其他營養素，鍵名以單位結尾：`{"cholesterol_mg":150,"trans_fat_g":0.2,"calcium_mg":200}`；另有非營養素鍵 `portion_confidence`（份量把握度）與 `origin`（紀錄方式），不加單位 |
+| `source` | `標示`（包裝營養標示）／`官方`（店家公布資料）／`估算`（依照片與描述）；null＝未指定（App 手動新增時可能出現），寫入時一律填值 |
 | `note` | 估算依據與主要假設 |
 | `client_id` | App 新增的列才有（離線重送去重用）；你寫入時留空 |
 
