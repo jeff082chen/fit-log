@@ -11,6 +11,8 @@
 | 網址 | https://jeff082chen.github.io/fit-log/ |
 | 前端 | Vite＋React 18＋TypeScript 單頁應用，沒有自建後端 |
 | 資料庫／登入 | Supabase（Postgres、Auth、Row Level Security），專案 id `pagfhiqhoxschnzwnbak` |
+| 前端偏好 | 角色開關與單組／列表存在 localStorage，與登入無關。餐後感受依使用者、日期、餐別存在本機，不寫入資料庫。 |
+| 插畫 | src/ui/Scenes.tsx 管理場景與對照，public/coast 的 WebP 圖集以四格排列，只有明確對應的圖格會顯示。 |
 | 離線 | Service worker（vite-plugin-pwa）快取 App 本身；資料與待送操作存在 IndexedDB |
 | 部署 | GitHub Pages；推送到 `main`（或手動執行 workflow）由 GitHub Actions 型別檢查、測試、建置後部署；PR 只檢查不部署 |
 | 測試 | Vitest（計算邏輯與資料層）；SQL 在本機 Postgres 測試（見第 8 節） |

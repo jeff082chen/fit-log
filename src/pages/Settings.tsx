@@ -1,3 +1,4 @@
+import { SceneSwitch } from "../ui/Scenes"
 // 設定：課表、類別、Cycle、個人資料、飲食目標、進步規則、匯出與還原、同步與帳號
 
 import { useRef, useState } from 'react'
@@ -30,6 +31,7 @@ export default function Settings({ email }: { email: string }) {
   const [routine, setRoutine] = useState<string | null>(null)
   return (
     <div className="page">
+      <section className="card scene-settings"><SceneSwitch /><p className="small muted">偏好儲存在這個瀏覽器。關閉後所有頁面都會隱藏角色，保留訓練與紀錄功能。</p></section>
       <Routines db={db} onOpen={setRoutine} />
       <CycleCard db={db} />
       <Categories db={db} />

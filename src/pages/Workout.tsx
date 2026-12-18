@@ -25,6 +25,7 @@ import { bodyWeightOn } from '../domain/metrics'
 import { BODY_SHARES, newExerciseFields } from '../domain/presets'
 import { planOf, type Entry, type Exercise, type Measure, type Side, type WorkSet } from '../domain/types'
 import { fmtDate, fmtDuration, fmtKg, fmtPlan, Seg, Sheet, Stepper, toast, unitOf, weekday } from '../ui/kit'
+import { posesFor, Scene, TrainingScene, warmups } from '../ui/Scenes'
 import PlanEditor from './PlanEditor'
 
 const SIDE_LABEL: Record<Side, string> = { both: '', left: '左', right: '右' }
@@ -55,6 +56,20 @@ export default function Workout({
   const session = db.session.get(sessionId)
   const entries = db.entriesBySession.get(sessionId) ?? []
   const [adding, setAdding] = useState(false)
+  const [selectedId, select] = useState(() => {
+    try {
+      return sessionStorage.getItem('fitlog.entry.' + sessionId) ?? ''
+    } catch {
+      return ''
+    }
+  })
+  const [all, setAll] = useState(() => {
+    try {
+      return localStorage.getItem('fitlog.workout') === 'list'
+    } catch {
+      return false
+    }
+  })
   const [summary, setSummary] = useState(false)
   const [, tick] = useState(0)
   useEffect(() => {
@@ -72,15 +87,32 @@ export default function Workout({
       </div>
     )
   const ended = !!session.ended_at
+  const focus = !ended && !all && entries.length > 0
+  const active = entries.find((e) => e.id === selectedId) ?? entries[0]
+  const activate = (id: string) => {
+    select(id)
+    try {
+      sessionStorage.setItem('fitlog.entry.' + sessionId, id)
+    } catch {
+      /* 本次有效 */
+    }
+    window.scrollTo(0, 0)
+    requestAnimationFrame(() =>
+      document.querySelector('.jump [aria-current="step"]')?.scrollIntoView({ inline: 'center', block: 'nearest' }),
+    )
+  }
   const recorded = db.logs.filter((l) => l.entry.session_id === sessionId).reduce((n, l) => n + completedIndices(l).size, 0)
   const doneToday = new Set(db.logs.filter((l) => l.date === session.date && completedIndices(l).size).map((l) => l.entry.exercise_id))
   const selected = entries.find((e) => e.plan?.selected_routine_id)?.plan
   const required = selected?.routines?.find((r) => r.id === selected.selected_routine_id)?.required ?? []
   const missed = required.filter((id) => !doneToday.has(id))
   const setDate = (date: string) => {
-    if (date && date <= today() && date !== session.date) updateSession(store, sessionId, { date, body_weight: bodyWeightOn(db.body, date) })
+    if (date && date <= today() && date !== session.date)
+      updateSession(store, sessionId, { date, body_weight: bodyWeightOn(db.body, date) })
   }
-  const elapsed = session.started_at ? (Date.parse(session.ended_at ?? new Date().toISOString()) - Date.parse(session.started_at)) / 1000 : null
+  const elapsed = session.started_at
+    ? (Date.parse(session.ended_at ?? new Date().toISOString()) - Date.parse(session.started_at)) / 1000
+    : null
 
   if (summary)
     return (
@@ -95,8 +127,27 @@ export default function Workout({
       />
     )
 
+  const sessionDetails = (
+    <>
+      <div className="row between">
+        <input type="date" value={session.date} max={today()} onChange={(e) => setDate(e.target.value)} aria-label="日期" />
+        <span className="small muted">
+          週{weekday(session.date)}
+          {elapsed !== null && ' · ' + fmtDuration(Math.floor(elapsed / 60) * 60)}
+        </span>
+      </div>
+      {missed.length > 0 && !ended && (
+        <p className="small muted">
+          還差 {missed.length} 個必做動作 · {missed.map((id) => db.exercise.get(id)?.name).join('、')}
+        </p>
+      )}
+      {!focus && !ended && entries.some((e) => db.exercise.get(e.exercise_id)?.measure !== 'cardio') && (
+        <p className="small muted">點組號可切換熱身或刪除 · ! 代表力竭</p>
+      )}
+    </>
+  )
   return (
-    <div className="page">
+    <div className={focus ? 'page workout single' : 'page workout'}>
       <header className="work-head">
         <div className="row between">
           <button className="link-btn" onClick={onClose}>
@@ -105,6 +156,22 @@ export default function Workout({
           <strong>
             {ended ? '訓練紀錄' : '訓練中'} · {recorded} 組
           </strong>
+          {!ended && !!entries.length && (
+            <button
+              className="link-btn"
+              onClick={() => {
+                setAll(!all)
+                try {
+                  localStorage.setItem('fitlog.workout', all ? 'focus' : 'list')
+                } catch {
+                  /* 本次有效 */
+                }
+                window.scrollTo(0, 0)
+              }}
+            >
+              {focus ? '看全部' : '單組'}
+            </button>
+          )}
           {!ended ? (
             <button className="ghost small-btn" onClick={() => setSummary(true)}>
               結束訓練
@@ -119,7 +186,8 @@ export default function Workout({
               <button
                 key={e.id}
                 className={doneToday.has(e.exercise_id) ? 'logged' : ''}
-                onClick={() => document.getElementById('entry-' + e.id)?.scrollIntoView({ block: 'start' })}
+                aria-current={focus && active.id === e.id ? 'step' : undefined}
+                onClick={() => (focus ? activate(e.id) : document.getElementById('entry-' + e.id)?.scrollIntoView({ block: 'start' }))}
               >
                 {i + 1}　{db.exercise.get(e.exercise_id)?.name}
               </button>
@@ -127,35 +195,25 @@ export default function Workout({
           </div>
         )}
       </header>
-      <div className="row between">
-        <input type="date" value={session.date} max={today()} onChange={(e) => setDate(e.target.value)} aria-label="日期" />
-        <span className="small muted">
-          週{weekday(session.date)}
-          {elapsed !== null && ' · ' + fmtDuration(Math.floor(elapsed / 60) * 60)}
-        </span>
-      </div>
-      {missed.length > 0 && !ended && (
-        <p className="small muted">
-          還差 {missed.length} 個必做動作 · {missed.map((id) => db.exercise.get(id)?.name).join('、')}
-        </p>
-      )}
-      {!ended && entries.some((e) => db.exercise.get(e.exercise_id)?.measure !== 'cardio') && (
-        <p className="small muted">點組號可切換熱身或刪除 · ! 代表力竭</p>
-      )}
+      {!focus && sessionDetails}
       {entries.length === 0 && <p className="muted">還沒有動作。點下面的「＋ 加動作」開始。</p>}
       {entries.map((e, i) => {
         const ex = db.exercise.get(e.exercise_id)
         return ex ? (
-          <ExerciseCard
-            key={e.id + JSON.stringify(e.plan)}
-            entry={e}
-            ex={ex}
-            first={i === 0}
-            last={i === entries.length - 1}
-            onOpen={() => onOpenExercise(ex.id)}
-          />
+          <div key={e.id + JSON.stringify(e.plan)} hidden={focus && e.id !== active.id}>
+            <ExerciseCard
+              focus={focus && e.id === active.id}
+              next={entries[i + 1] ? () => activate(entries[i + 1].id) : () => setSummary(true)}
+              entry={e}
+              ex={ex}
+              first={i === 0}
+              last={i === entries.length - 1}
+              onOpen={() => onOpenExercise(ex.id)}
+            />
+          </div>
         ) : null
       })}
+      {focus && sessionDetails}
       <button className="ghost" onClick={() => setAdding(true)}>
         ＋ 加動作
       </button>
@@ -179,7 +237,7 @@ export default function Workout({
           刪除這次訓練
         </button>
       )}
-      {adding && <AddExercise sessionId={sessionId} onClose={() => setAdding(false)} />}
+      {adding && <AddExercise sessionId={sessionId} onAdded={activate} onClose={() => setAdding(false)} />}
     </div>
   )
 }
@@ -197,7 +255,23 @@ interface Slot {
   kind: WorkSet['kind']
 }
 
-function ExerciseCard({ entry, ex, first, last, onOpen }: { entry: Entry; ex: Exercise; first: boolean; last: boolean; onOpen: () => void }) {
+function ExerciseCard({
+  entry,
+  ex,
+  first,
+  last,
+  onOpen,
+  focus,
+  next,
+}: {
+  focus: boolean
+  next: () => void
+  entry: Entry
+  ex: Exercise
+  first: boolean
+  last: boolean
+  onOpen: () => void
+}) {
   const db = useDB()
   const store = useStore()
   const opt = engineOptions(db.settings)
@@ -210,6 +284,16 @@ function ExerciseCard({ entry, ex, first, last, onOpen }: { entry: Entry; ex: Ex
   const [editPlan, setEditPlan] = useState(false)
   const [menu, setMenu] = useState(false)
 
+  const [selectedKey, setKey] = useState('')
+  const [rest, setRest] = useState<number | null>(null)
+  const [locked, setLocked] = useState(false)
+  useEffect(() => {
+    if (!locked) return
+    const timer = window.setTimeout(() => setLocked(false), 400)
+    return () => clearTimeout(timer)
+  }, [locked])
+  const category = entry.plan?.category_name ?? db.category.get(ex.category_id)?.name
+  const poses = posesFor(ex.name, category)
   const lastFailure = (side: Side) => {
     const prev = history.at(-1)?.sets.filter((s) => s.kind === 'working' && s.side === side)
     return prev?.length ? prev.at(-1)!.failure === true : true
@@ -223,7 +307,13 @@ function ExerciseCard({ entry, ex, first, last, onOpen }: { entry: Entry; ex: Ex
       : evaluate(ex, history, opt)
   const badge = logged.length ? null : verdictLabel(prior.kind)
 
-  if (ex.measure === 'cardio') return <CardioCard entry={entry} ex={ex} logged={logged[0] ?? null} />
+  if (ex.measure === 'cardio')
+    return (
+      <>
+        {focus && <TrainingScene poses={poses} />}
+        <CardioCard entry={entry} ex={ex} logged={logged[0] ?? null} />
+      </>
+    )
 
   const uni = entry.plan?.unilateral ?? ex.unilateral
   const sides = sidesOf(uni)
@@ -339,9 +429,28 @@ function ExerciseCard({ entry, ex, first, last, onOpen }: { entry: Entry; ex: Ex
   const ach = logged.length ? achievement(ex, { entry, date: '', body_weight: null, sets: logged }, opt) : null
   const hasBodyWeight = (entry.plan?.bw_factor ?? ex.bw_factor) > 0
   const kgStep = 1
+  const pending = list.filter((s) => !s.set)
+  const current = pending.find((s) => s.key === selectedKey) ?? pending[0]
+  const shown = current && view(current)
+  const number = (slot: Slot) => slot.idx - [...warm].filter((i) => i < slot.idx).length
+  const record = () => {
+    if (!current || locked) return
+    setLocked(true)
+    write(current)
+    setKey('')
+    setRest(null)
+  }
 
   return (
     <div className="card excard" id={'entry-' + entry.id}>
+      {focus &&
+        (rest !== null ? (
+          <Scene pose="喝水" />
+        ) : !shown ? (
+          <Scene pose="收操" />
+        ) : (
+          <TrainingScene category={shown.kind === 'warmup' ? undefined : category} poses={shown.kind === 'warmup' ? warmups : poses} />
+        ))}
       <div className="row between">
         <button className="ex-title" onClick={onOpen}>
           <b>{ex.name}</b>
@@ -401,53 +510,128 @@ function ExerciseCard({ entry, ex, first, last, onOpen }: { entry: Entry; ex: Ex
         </p>
       )}
       {hasBodyWeight && <p className="small muted">負數是輔助量 · 0 是徒手 · 正數是額外負重</p>}
-      <div className="setrows">
-        <div className="set-labels">
-          <span>組</span>
-          <span>{(entry.plan?.bw_factor ?? ex.bw_factor) > 0 ? '負重 kg' : '重量 kg'}</span>
-          <span>{ex.measure === 'seconds' ? '秒數' : '次數'}</span>
-          <span>力竭</span>
-          <span>完成</span>
-        </div>
-        {list.map((s0) => {
-          const s = view(s0)
-          const isLastPlanned = s.idx === lastPlannedIdx
-          return (
-            <div key={s.key} className={`setrow${s0.set ? ' done' : ''}${s.kind === 'warmup' ? ' warm' : ''}`}>
-              <button className="setno" aria-label={'管理第 ' + s.idx + ' 組' + SIDE_LABEL[s.side]} onClick={() => setManage(s.key)}>
-                {s.kind === 'warmup' ? '熱' : s.idx - [...warm].filter((i) => i < s.idx).length}
-                {SIDE_LABEL[s.side]}
-              </button>
-              <Stepper compact signed={hasBodyWeight} field="重量 kg" value={s.kg} step={kgStep} onChange={(kg) => change(s0, { kg })} />
-              <Stepper
-                compact
-                integer={ex.measure === 'reps'}
-                field={unitOf(ex.measure)}
-                value={s.value}
-                step={ex.measure === 'seconds' ? 5 : 1}
-                min={0}
-                onChange={(value) => change(s0, { value })}
-              />
+      {focus && (
+        <>
+          <div className="slot-pick" ref={centerPickedSlot} key={current?.key}>
+            {list.map((row) => (
               <button
-                className={`fail${s.failure ? ' on' : ''}${isLastPlanned ? '' : ' faint'}`}
-                onClick={() => change(s0, { failure: !s.failure })}
-                aria-pressed={s.failure}
+                key={row.key}
+                aria-pressed={current === row}
+                className={row.set ? 'saved' : ''}
+                onClick={() => (row.set ? setManage(row.key) : setKey(row.key))}
               >
-                力竭
+                {view(row).kind === 'warmup' ? '熱' : number(row)}
+                {SIDE_LABEL[row.side]}
+                {row.set && ' ✓'}
               </button>
-              {s0.set ? (
-                <button className="ok on" aria-label="已完成，管理這一組" onClick={() => setManage(s.key)}>
-                  ✓
+            ))}
+          </div>
+          {rest !== null && <RestClock until={rest} onClose={() => setRest(null)} />}
+          {shown ? (
+            <div className="console" key={shown.key}>
+              <div className="row between">
+                <button className="slot-action" onClick={() => setManage(shown.key)}>
+                  {shown.kind === 'warmup' ? '熱身' : '第 ' + number(shown) + ' 組'}
+                  {SIDE_LABEL[shown.side]} ▾
                 </button>
-              ) : (
-                <button className="ok" aria-label="完成這一組" onClick={() => write(s0)}>
-                  ✓
+                <button className="strain" aria-pressed={shown.failure} onClick={() => change(current, { failure: !shown.failure })}>
+                  {shown.failure ? '✓ 力竭' : '未力竭'}
                 </button>
-              )}
+              </div>
+              <div className="dial-pair">
+                <div>
+                  <span>{hasBodyWeight ? '負重' : '重量'} kg</span>
+                  <Stepper
+                    signed={hasBodyWeight}
+                    field="重量 kg"
+                    value={shown.kg}
+                    step={kgStep}
+                    onChange={(kg) => change(current, { kg })}
+                  />
+                </div>
+                <div>
+                  <span>{ex.measure === 'seconds' ? '秒數' : '次數'}</span>
+                  <Stepper
+                    integer={ex.measure === 'reps'}
+                    field={unitOf(ex.measure)}
+                    value={shown.value}
+                    min={0}
+                    step={ex.measure === 'seconds' ? 5 : 1}
+                    onChange={(value) => change(current, { value })}
+                  />
+                </div>
+              </div>
+              <button className="primary launch" disabled={locked} onClick={record}>
+                ✓　完成這一組{uni && '（' + SIDE_LABEL[shown.side] + '側）'}
+              </button>
             </div>
-          )
-        })}
-      </div>
+          ) : (
+            <button className="primary launch" disabled={locked} onClick={next}>
+              {last ? '查看訓練摘要' : '下一個動作　→'}
+            </button>
+          )}
+          {rest === null && (
+            <div className="breaks">
+              <span>組間休息</span>
+              {[60, 90, 120].map((v) => (
+                <button key={v} onClick={() => setRest(Date.now() + v * 1000)}>
+                  {v} 秒
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <details key={focus ? 'one' : 'all'} className="all-sets" open={!focus}>
+        <summary>逐組紀錄與修改</summary>
+        <div className="setrows">
+          <div className="set-labels">
+            <span>組</span>
+            <span>{(entry.plan?.bw_factor ?? ex.bw_factor) > 0 ? '負重 kg' : '重量 kg'}</span>
+            <span>{ex.measure === 'seconds' ? '秒數' : '次數'}</span>
+            <span>力竭</span>
+            <span>完成</span>
+          </div>
+          {list.map((s0) => {
+            const s = view(s0)
+            const isLastPlanned = s.idx === lastPlannedIdx
+            return (
+              <div key={s.key} className={`setrow${s0.set ? ' done' : ''}${s.kind === 'warmup' ? ' warm' : ''}`}>
+                <button className="setno" aria-label={'管理第 ' + s.idx + ' 組' + SIDE_LABEL[s.side]} onClick={() => setManage(s.key)}>
+                  {s.kind === 'warmup' ? '熱' : s.idx - [...warm].filter((i) => i < s.idx).length}
+                  {SIDE_LABEL[s.side]}
+                </button>
+                <Stepper compact signed={hasBodyWeight} field="重量 kg" value={s.kg} step={kgStep} onChange={(kg) => change(s0, { kg })} />
+                <Stepper
+                  compact
+                  integer={ex.measure === 'reps'}
+                  field={unitOf(ex.measure)}
+                  value={s.value}
+                  step={ex.measure === 'seconds' ? 5 : 1}
+                  min={0}
+                  onChange={(value) => change(s0, { value })}
+                />
+                <button
+                  className={`fail${s.failure ? ' on' : ''}${isLastPlanned ? '' : ' faint'}`}
+                  onClick={() => change(s0, { failure: !s.failure })}
+                  aria-pressed={s.failure}
+                >
+                  力竭
+                </button>
+                {s0.set ? (
+                  <button className="ok on" aria-label="已完成，管理這一組" onClick={() => setManage(s.key)}>
+                    ✓
+                  </button>
+                ) : (
+                  <button className="ok" aria-label="完成這一組" onClick={() => write(s0)}>
+                    ✓
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </details>
       {selected && (
         <Sheet title={'第 ' + selected.idx + ' 組' + SIDE_LABEL[selected.side]} onClose={() => setManage(null)}>
           <button
@@ -531,7 +715,7 @@ function CardioCard({ entry, ex, logged }: { entry: Entry; ex: Exercise; logged:
 
 // ---------- 加動作 ----------
 
-function AddExercise({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
+function AddExercise({ sessionId, onClose, onAdded }: { sessionId: string; onClose: () => void; onAdded: (id: string) => void }) {
   const db = useDB()
   const store = useStore()
   const inSession = new Set((db.entriesBySession.get(sessionId) ?? []).map((e) => e.exercise_id))
@@ -541,8 +725,9 @@ function AddExercise({ sessionId, onClose }: { sessionId: string; onClose: () =>
       exclude={inSession}
       onClose={onClose}
       onPick={(ex) => {
-        addEntry(store, db, sessionId, ex)
+        const id = addEntry(store, db, sessionId, ex)
         onClose()
+        onAdded(id)
       }}
     />
   )
@@ -574,7 +759,10 @@ export function ExercisePicker({
   const inactive = text ? db.exercises.filter((e) => !e.active && !exclude.has(e.id) && e.name.includes(text)) : []
   if (creating !== null) return <CreateExercise name={creating} onCancel={() => setCreating(null)} onCreated={onPick} />
   const groups = db.categories
-    .map((c) => ({ c, list: matches.filter((e) => e.category_id === c.id).sort((a, b) => (recent.get(b.id) ?? 0) - (recent.get(a.id) ?? 0)) }))
+    .map((c) => ({
+      c,
+      list: matches.filter((e) => e.category_id === c.id).sort((a, b) => (recent.get(b.id) ?? 0) - (recent.get(a.id) ?? 0)),
+    }))
     .filter((g) => g.list.length)
   return (
     <Sheet title={title} onClose={onClose}>
@@ -701,7 +889,10 @@ export function CreateExercise({
           />
           <p className="small muted">
             組數與範圍先帶入{' '}
-            {fmtPlan({ ...newExerciseFields({ measure, bw_factor: f, unilateral: uni, weight }), next_weight: null }, { measure, bw_factor: f })}
+            {fmtPlan(
+              { ...newExerciseFields({ measure, bw_factor: f, unilateral: uni, weight }), next_weight: null },
+              { measure, bw_factor: f },
+            )}
             ，建立後可以直接在卡片上調整。
           </p>
         </>
@@ -747,6 +938,7 @@ function Summary({ db, sessionId, onBack, onDone }: { db: DB; sessionId: string;
       <button className="link-btn" onClick={onBack}>
         ‹ 回到訓練
       </button>
+      <Scene pose="收操" className="summary-scene" />
       <div className="card">
         <h2>訓練摘要</h2>
         <div className="stats three">
@@ -807,7 +999,8 @@ function Summary({ db, sessionId, onBack, onDone }: { db: DB; sessionId: string;
             )}
             {v.kind === 'adapted' && (
               <p className="hint ok">
-                新重量完成 {Math.min(tried, target)}/{target} 組，全部預定組已達下限。結束後改為全部使用 {fmtKg(v.plan.weight, ex.bw_factor)}。
+                新重量完成 {Math.min(tried, target)}/{target} 組，全部預定組已達下限。結束後改為全部使用{' '}
+                {fmtKg(v.plan.weight, ex.bw_factor)}。
               </p>
             )}
             {v.kind === 'revert' && (
@@ -827,4 +1020,28 @@ function Summary({ db, sessionId, onBack, onDone }: { db: DB; sessionId: string;
       </button>
     </div>
   )
+}
+
+function RestClock({ until, onClose }: { until: number; onClose: () => void }) {
+  const [now, setNow] = useState(Date.now)
+  const seconds = Math.max(0, Math.ceil((until - now) / 1000))
+  useEffect(() => {
+    if (now >= until) return
+    const id = window.setTimeout(() => setNow(Date.now()), Math.min(1000, until - now))
+    return () => clearTimeout(id)
+  }, [now, until])
+  return (
+    <div className="rest-clock row between">
+      <b role="timer">{seconds ? '休息 ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : '休息時間到'}</b>
+      <button className="ghost small-btn" onClick={onClose}>
+        回到動作
+      </button>
+    </div>
+  )
+}
+
+function centerPickedSlot(row: HTMLDivElement | null) {
+  if (!row) return
+  const slot = row.querySelector<HTMLElement>('[aria-pressed="true"]')
+  if (slot) row.scrollLeft = slot.offsetLeft - (row.clientWidth - slot.offsetWidth) / 2
 }

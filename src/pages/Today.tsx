@@ -1,3 +1,4 @@
+import { Scene, TrainingScene, posesFor, useScenes, warmups, Wordmark } from '../ui/Scenes'
 // 今天：各部位距上次訓練天數、本輪 Cycle、開始或繼續訓練、有氧一鍵記錄、今天的紀錄
 
 import { useState } from 'react'
@@ -14,6 +15,9 @@ export default function Today({ onOpenSession }: { onOpenSession: (id: string) =
   const store = useStore()
   const date = today()
   const open = openSession(db)
+  const scenes = useScenes()
+  const [warm, setWarm] = useState(-1)
+  const [preview, setPreview] = useState('')
   const [picking, setPicking] = useState(false)
   const [cardio, setCardio] = useState<Exercise | null>(null)
 
@@ -55,51 +59,77 @@ export default function Today({ onOpenSession }: { onOpenSession: (id: string) =
         return e?.active && e.measure !== 'cardio'
       }),
   )
+  const chosen = available.find((r) => r.id === preview)
+  const hour = new Date().getHours()
+  const greeting = hour < 5 ? '夜深了' : hour < 11 ? '早安' : hour < 14 ? '午安' : hour < 18 ? '下午好' : '晚上好'
+  const inWarmup = scenes && warm >= 0
   return (
     <div className="page home">
       <header className="page-head">
-        <h1>今天</h1>
+        <h1>
+          <Wordmark />
+        </h1>
         <span>
-          {fmtDate(date)}　星期{weekday(date)}
+          {fmtDate(date)}　週{weekday(date)}
         </span>
       </header>
-      <section className="hero">
-        <div className="row between">
-          <div className="grow">
-            <div className="hero-label">
-              <Icon name="lift" size={22} /> FIT LOG
+      <section className="cover">
+        <Scene pose={inWarmup ? warmups[warm] : resume ? '綁馬尾' : '打招呼'}>
+          {!inWarmup && (
+            <div className="greeting">
+              <b>{resume ? '繼續吧' : greeting}</b>
+              <span>{resume ? '回到訓練' : '今天練什麼？'}</span>
             </div>
+          )}
+          <button className="scene-next" onClick={() => setWarm((warm + 1) % warmups.length)}>
+            {inWarmup ? warmups[warm] : '暖身'}　›
+          </button>
+          {inWarmup && (
+            <button className="scene-close" aria-label="結束暖身預覽" onClick={() => setWarm(-1)}>
+              ×
+            </button>
+          )}
+        </Scene>
+        <div className="cycle-start">
+          <div className="row between">
             <h2>
               {resume ? '訓練進行中' : !total ? '今天的訓練' : !remaining.length ? '本輪已完成' : '本輪還差 ' + (total - credited) + ' 次'}
             </h2>
-            <p>
-              {resume
-                ? (db.entriesBySession.get(open.id) ?? []).reduce((n, e) => n + workingSetCount(db.setsByEntry.get(e.id) ?? []), 0) + ' 組已記錄'
-                : remaining.length
-                  ? remaining.map(({ r, left }) => r.name + (left > 1 ? ' ×' + left : '')).join('、')
-                  : total
-                    ? '下一個訓練日自動換輪'
-                    : '選擇課表或自由組合動作'}
-            </p>
+            {total > 0 && (
+              <b className="counter">
+                {credited} <small>/ {total}</small>
+              </b>
+            )}
           </div>
           {total > 0 && (
-            <div className="ring" aria-label={`本輪配額完成 ${credited} 次，共 ${total} 次`}>
-              <svg viewBox="0 0 100 100" aria-hidden="true">
-                <circle cx="50" cy="50" r="44" />
-                <circle cx="50" cy="50" r="44" pathLength="100" strokeDasharray={pct + ' 100'} />
-              </svg>
-              <strong>
-                {credited}
-                <small> / {total}</small>
-              </strong>
-              <span>Cycle</span>
+            <div className="lap-meter" aria-label={'本輪完成 ' + pct + '%'}>
+              <i style={{ width: pct + '%' }} />
             </div>
           )}
+          <p>
+            {resume
+              ? (db.entriesBySession.get(open.id) ?? []).reduce((n, e) => n + workingSetCount(db.setsByEntry.get(e.id) ?? []), 0) +
+                ' 組已記錄'
+              : remaining.length
+                ? remaining.map(({ r, left }) => r.name + (left > 1 ? ' ×' + left : '')).join('、')
+                : total
+                  ? '下一個訓練日自動換輪'
+                  : '選擇課表或自由組合動作'}
+          </p>
+          <button
+            className="primary launch"
+            onClick={() => {
+              if (resume) onOpenSession(open.id)
+              else {
+                setPreview(remaining.find(({ r }) => available.includes(r))?.r.id ?? available[0]?.id ?? '')
+                setPicking(true)
+              }
+            }}
+          >
+            {resume ? '繼續訓練' : '開始訓練'}
+            <Icon name="arrow" />
+          </button>
         </div>
-        <button className="action" onClick={() => (resume ? onOpenSession(open.id) : setPicking(true))}>
-          {resume ? '繼續訓練' : '開始訓練'}
-          <Icon name="arrow" />
-        </button>
       </section>
       {cardioList.length > 0 && (
         <div className="quick">
@@ -219,21 +249,35 @@ export default function Today({ onOpenSession }: { onOpenSession: (id: string) =
 
       {picking && (
         <Sheet title="開始訓練" onClose={() => setPicking(false)}>
-          <p className="small muted">選一個課表，會依序帶入它的動作；也可以空白開始，再一個個加。</p>
-          {available.map((r) => {
-            const t = current?.cycle.targets[r.id] ?? 0
-            const n = current?.counts[r.id] ?? 0
-            return (
-              <button key={r.id} className="ghost row between" onClick={() => start(r.id)}>
-                <span>
-                  {r.name}　
-                  <small>{db.routineItems.get(r.id)?.filter((i) => i.required && db.exercise.get(i.exercise_id)?.active).length} 必做</small>
-                </span>
-                <span className="small">{t > 0 ? `${n}/${t}` : ''}</span>
+          {chosen && <TrainingScene key={chosen.id} poses={posesFor(chosen.name)} />}
+          <div className="choices">
+            {available.map((r) => {
+              const t = current?.cycle.targets[r.id] ?? 0
+              const n = current?.counts[r.id] ?? 0
+              return (
+                <button key={r.id} aria-pressed={preview === r.id} onClick={() => setPreview(r.id)}>
+                  <strong>{r.name}</strong>
+                  <small>{t > 0 ? n + '/' + t : '自由'}</small>
+                </button>
+              )
+            })}
+          </div>
+          {chosen && (
+            <>
+              <p className="small muted">
+                {db.routineItems
+                  .get(chosen.id)
+                  ?.filter((i) => i.required && db.exercise.get(i.exercise_id)?.active)
+                  .map((i) => db.exercise.get(i.exercise_id)?.name)
+                  .join('、') || '本課表全為選做'}
+              </p>
+              <button className="primary launch" onClick={() => start(chosen.id)}>
+                開始 · {chosen.name}
+                <Icon name="arrow" />
               </button>
-            )
-          })}
-          <button className="primary" onClick={() => start(null)}>
+            </>
+          )}
+          <button className="link-btn" onClick={() => start(null)}>
             空白開始
           </button>
         </Sheet>
@@ -269,6 +313,7 @@ function CardioSheet({
   const [max, setMax] = useState<number | null>(null)
   return (
     <Sheet title={`記錄 ${ex.name}`} onClose={onClose}>
+      <TrainingScene poses={posesFor(ex.name)} />
       <Stepper label="分鐘" value={min} step={5} min={0} allowEmpty onChange={setMin} />
       <Stepper integer label="平均心率" value={avg} step={1} min={20} max={250} allowEmpty onChange={setAvg} />
       <Stepper integer label="最大心率" value={max} step={1} min={20} max={250} allowEmpty onChange={setMax} />

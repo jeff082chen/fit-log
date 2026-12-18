@@ -1,3 +1,4 @@
+import { Wordmark } from './ui/Scenes'
 // App 外框：登入、建立本機資料層、底部分頁，以及訓練中／動作詳細的全螢幕畫面。
 
 import { useEffect, useState } from 'react'
@@ -60,7 +61,7 @@ function Signed({ userId, email }: { userId: string; email: string }) {
   }, [store])
   return (
     <StoreContext.Provider value={store}>
-      {ready ? <Shell email={email} /> : <Loading />}
+      {ready ? <Shell email={email} userId={userId} /> : <Loading />}
       <ToastHost />
     </StoreContext.Provider>
   )
@@ -71,7 +72,7 @@ function Loading() {
   return <div className="center muted">{status.offline ? '沒有網路，也沒有這台裝置上的資料。連上網路後會自動讀取。' : '讀取資料中…'}</div>
 }
 
-function Shell({ email }: { email: string }) {
+function Shell({ email, userId }: { email: string; userId: string }) {
   const store = useStore()
   const db = useDB()
   const status = useStatus()
@@ -118,13 +119,13 @@ function Shell({ email }: { email: string }) {
       ) : tab === 'body' ? (
         <Body />
       ) : tab === 'food' ? (
-        <Nutrition />
+        <Nutrition userId={userId} />
       ) : (
         <Settings email={email} />
       )
 
   return (
-    <div className="app">
+    <div className={'app ' + (!top && (tab === 'body' || tab === 'food') ? 'journal' : 'athletics')}>
       {(status.offline || status.error || status.storageError) && (
         <div className={`sync-pill${status.storageError || status.error ? ' err' : ''}`} role="status">
           {status.storageError
@@ -138,7 +139,7 @@ function Shell({ email }: { email: string }) {
         {!top && tab !== 'today' && (
           <header className="page-head">
             <h1>{TABS.find((t) => t.id === tab)?.label}</h1>
-            <span className="brand">Fit Log</span>
+            <Wordmark />
           </header>
         )}
         {body}
@@ -146,7 +147,12 @@ function Shell({ email }: { email: string }) {
       {!top && (
         <nav className="tabbar">
           {TABS.map((t) => (
-            <button key={t.id} aria-current={tab === t.id ? 'page' : undefined} className={tab === t.id ? 'on' : ''} onClick={() => go(t.id)}>
+            <button
+              key={t.id}
+              aria-current={tab === t.id ? 'page' : undefined}
+              className={tab === t.id ? 'on' : ''}
+              onClick={() => go(t.id)}
+            >
               <Icon name={t.id} size={22} />
               {t.label}
               {t.id === 'today' && open && tab !== 'today' && <span className="dot" aria-label="訓練進行中" />}

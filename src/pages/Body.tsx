@@ -1,3 +1,4 @@
+import { Scene } from '../ui/Scenes'
 // 身體：新增／修改量測、目前數值與變化、趨勢圖、紀錄列表
 
 import { useMemo, useState } from 'react'
@@ -34,6 +35,10 @@ export default function Body() {
 
   return (
     <div className="page">
+      <Scene pose="量體重" className="paper-cover">
+        <div className="paper-note"><small>BODY LOG</small><b>身體量測</b>
+          <span>{last ? '上次量測 ' + fmtDate(last.date) : '第一筆量測'}</span></div>
+      </Scene>
       <button className="primary full big-btn" onClick={() => setEditing('new')}>＋ 新增量測</button>
 
       {last ? (
@@ -140,6 +145,7 @@ function BodyEditor({ row, last, onClose }: { row: BodyMetric | null; last: Body
 
   return (
     <Sheet title={row ? '修改量測' : '新增量測'} onClose={onClose}>
+      {!row && <Scene pose="寫日誌" className="measure-entry" />}
       <label>
         日期
         <input type="date" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} />

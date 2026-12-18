@@ -76,6 +76,7 @@ export function Stepper(props: {
       </button>
       <input
         aria-label={props.field ?? label}
+        data-wide={(text ?? String(value ?? '')).length > 4 || undefined}
         inputMode={props.signed ? 'text' : props.integer ? 'numeric' : 'decimal'}
         value={text ?? (value === null ? '' : String(value))}
         onFocus={(e) => {

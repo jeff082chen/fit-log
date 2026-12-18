@@ -1,3 +1,4 @@
+import { Scene, feelings, useScenes } from '../ui/Scenes'
 // 飲食：單日合計與目標進度、餐別明細（可新增、修改、刪除）、期間平均與趨勢
 
 import { useMemo, useState } from 'react'
@@ -44,7 +45,66 @@ const r0 = (v: number) => Math.round(v).toLocaleString()
 const r1 = (v: number) => (Math.round(v * 10) / 10).toString()
 const weekday = (d: string) => WEEK[new Date(`${d}T00:00:00Z`).getUTCDay()]
 
-export default function Nutrition() {
+// Subjective feedback is optional and private to this browser, never inferred from nutrition totals.
+function MealScene({ userId, date, labels }: { userId: string; date: string; labels: string[] }) {
+  const [choice, choose] = useState('')
+  const meal = labels.includes(choice) ? choice : labels.at(-1)
+  const id = 'fitlog.feeling.' + userId + '.' + date + '.' + meal
+  const [values, update] = useState<Record<string, string>>({})
+  let saved = values[id]
+  if (saved === undefined) {
+    try {
+      saved = localStorage.getItem(id) ?? ''
+    } catch {
+      saved = ''
+    }
+  }
+  const selected = feelings.find((v) => v === saved)
+  const enabled = useScenes()
+  if (!enabled) return null
+  return (
+    <section className="meal-scene">
+      <Scene pose={selected ?? '吃飯'} className="paper-cover" />
+      {meal && (
+        <div className="meal-rating">
+          <div className="row between">
+            <label>
+              <select aria-label="感受所屬餐別" value={meal} onChange={(e) => choose(e.target.value)}>
+                {labels.map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>{' '}
+              餐後感受
+            </label>
+            <small className="muted">選填 · 僅存本機</small>
+          </div>
+          <div className="feelings">
+            {feelings.map((v) => (
+              <button
+                key={v}
+                aria-pressed={selected === v}
+                onClick={() => {
+                  const value = v === selected ? '' : v
+                  update((prev) => ({ ...prev, [id]: value }))
+                  try {
+                    if (value) localStorage.setItem(id, value)
+                    else localStorage.removeItem(id)
+                  } catch {
+                    toast('瀏覽器無法保存，這次只暫時顯示')
+                  }
+                }}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export default function Nutrition({ userId }: { userId: string }) {
   const data = useDB()
   const store = useStore()
   const today = todayStr()
@@ -87,7 +147,8 @@ export default function Nutrition() {
   const avgPpk = ppk.length ? ppk.reduce((a, x) => a + x.d.sum.protein_g / x.w!, 0) / ppk.length : null
 
   return (
-    <div className="page">
+    <div className="page meal-page">
+      <MealScene key={date} date={date} userId={userId} labels={meals.map((m) => m.label)} />
       <section className="card">
         <div className="row between">
           <button className="ghost small-btn" aria-label="前一天" onClick={() => pick(addDays(date, -1))}>
@@ -107,6 +168,7 @@ export default function Nutrition() {
             </button>
           </div>
         )}
+        <MealTools key={date} date={date} onAdd={() => setEditing('new')} />
         {dayGaps.length > 0 && (
           <div className="hint warn gap-note">
             <b>{day?.gaps.map(gapLabel).join('、')}未紀錄</b>：這天的合計不完整，實際攝取比顯示的多；不列入平均與趨勢圖。
@@ -140,7 +202,6 @@ export default function Nutrition() {
         )}
       </section>
 
-      <MealTools key={date} date={date} onAdd={() => setEditing('new')} />
       {meals.map((g) => (
         <section className="card" key={g.label}>
           <div className="row between">
@@ -166,8 +227,8 @@ export default function Nutrition() {
         {rDays.length ? (
           <>
             <p className="muted small">
-              {fmtDate(addDays(until, -span))} – {fmtDate(addDays(until, -1))} · 不含今天。{span} 天中，{rFull.length} 天有紀錄且未標漏記，{nGap}{' '}
-              天漏記，{span - rDays.length} 天無紀錄。
+              {fmtDate(addDays(until, -span))} – {fmtDate(addDays(until, -1))} · 不含今天。{span} 天中，{rFull.length} 天有紀錄且未標漏記，
+              {nGap} 天漏記，{span - rDays.length} 天無紀錄。
             </p>
             {avg ? (
               <>
@@ -195,8 +256,8 @@ export default function Nutrition() {
                 <details className="nutrition-coverage">
                   <summary>營養素平均與目標達成天數</summary>
                   <p className="small muted">
-                    標示 {foods.filter((f) => f.source === '標示').length} 項 · 官方 {foods.filter((f) => f.source === '官方').length} 項 · 估算{' '}
-                    {estimated.length} 項 · 未標 {foods.filter((f) => !f.source).length} 項
+                    標示 {foods.filter((f) => f.source === '標示').length} 項 · 官方 {foods.filter((f) => f.source === '官方').length} 項 ·
+                    估算 {estimated.length} 項 · 未標 {foods.filter((f) => !f.source).length} 項
                   </p>
                   <p className="small muted">逐項排除有未知值的日子。達標天數以目前目標回看。</p>
                   {NUM_FIELDS.map(({ key, label, unit }) => {
@@ -209,7 +270,9 @@ export default function Nutrition() {
                       <div className="coverage-row small" key={key}>
                         <span>{label}</span>
                         <b>{v === null ? '—' : r1(v) + ' ' + unit}</b>
-                        <span>{count && data.settings.nutrition_targets[key] > 0 ? '達標 ' + ok + '/' + count + ' 天' : count + ' 天可用'}</span>
+                        <span>
+                          {count && data.settings.nutrition_targets[key] > 0 ? '達標 ' + ok + '/' + count + ' 天' : count + ' 天可用'}
+                        </span>
                       </div>
                     )
                   })}
@@ -461,7 +524,10 @@ function Stat({ label, v, unit, sub, color }: { label: string; v: string; unit?:
   )
 }
 
-const NUM_FIELDS: { key: NutrientKey | 'kcal'; label: string; unit: string }[] = [{ key: 'kcal', label: '熱量', unit: 'kcal' }, ...NUTRIENTS]
+const NUM_FIELDS: { key: NutrientKey | 'kcal'; label: string; unit: string }[] = [
+  { key: 'kcal', label: '熱量', unit: 'kcal' },
+  ...NUTRIENTS,
+]
 
 /** 新增或修改一項食物；營養素留空＝不知道（不是 0） */
 function FoodEditor({ food, date, onClose }: { food: FoodLog | null; date: string; onClose: () => void }) {

@@ -1,3 +1,4 @@
+import { Scene, SceneSwitch, Wordmark } from '../ui/Scenes'
 import { useState } from 'react'
 import { supabase } from '../data/supabase'
 
@@ -19,7 +20,7 @@ export default function Login() {
 
   return (
     <div className="login">
-      <h1>Fit Log</h1>
+      <Scene pose="綁馬尾" className="login-scene" /><h1><Wordmark /></h1>
       <p className="muted">重訓、身體組成與飲食紀錄</p>
       <form onSubmit={submit} className="card">
         <label>
@@ -32,7 +33,7 @@ export default function Login() {
         </label>
         <button className="primary" disabled={busy}>{busy ? '登入中…' : '登入'}</button>
         {msg && <p className="error">{msg}</p>}
-      </form>
+      </form><SceneSwitch />
     </div>
   )
 }
