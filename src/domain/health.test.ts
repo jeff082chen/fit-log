@@ -2,7 +2,18 @@ import { describe, it, expect } from 'vitest'
 import { FitEncoder } from 'fit-file-parser/encoder'
 import { ZipWriter, Uint8ArrayReader, Uint8ArrayWriter, TextReader } from '@zip.js/zip.js'
 import { fromJson, fromFit, combine, parseFiles } from './garminImport'
-import { type Day, gapsFor, mean, reading, display, windowDates, taipei, pairEnergy, validateReadback } from './health'
+import {
+  type Day,
+  healthWindow,
+  gapsFor,
+  mean,
+  reading,
+  display,
+  windowDates,
+  taipei,
+  pairEnergy,
+  validateReadback,
+} from './health'
 import type { FoodLog, FoodGap } from './nutrition'
 
 const date = '2026-12-17',
@@ -159,6 +170,26 @@ describe('Garmin 匯入', () => {
 })
 
 it('健康頁補匯涵蓋 Fit Log 最早的十月紀錄', () => {
-  const rows = [{ date: '2026-10-01', steps: 80 }, { date: '2026-11-30', steps: 90 }]
+  const rows = [
+    { date: '2026-10-01', steps: 80 },
+    { date: '2026-11-30', steps: 90 },
+  ]
   expect(combine(rows, today).rows).toEqual([...rows].reverse())
+})
+
+describe('健康頁統計區間', () => {
+  const anchor = { ...full, date: '2026-12-16' }
+  it.each([7, 14, 30])('最近 %i 天跳過尾端部分摘要和缺日，保留區間內缺日', (n) => {
+    const days = [partial, anchor, { ...full, date: today }]
+    const current = healthWindow(days, today, n)
+    expect(current.end).toBe(anchor.date)
+    expect(current.dates).toHaveLength(n)
+    expect(current.dates.at(-1)).toBe(anchor.date)
+    expect(healthWindow(days, today, n, n).end).toBe(windowDates(anchor.date, n + 1)[0])
+  })
+  it('補齊時自動前移，只有部分資料時沒有可用終點', () => {
+    expect(healthWindow([partial], today, 7).latest).toBeUndefined()
+    expect(healthWindow([anchor, full], today, 7).end).toBe(full.date)
+    expect(healthWindow([{ ...full, date: '2026-12-18' }], today, 7).end).toBe('2026-12-18')
+  })
 })

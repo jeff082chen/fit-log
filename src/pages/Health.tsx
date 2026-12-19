@@ -6,6 +6,7 @@ import {
   type Day,
   type Metric,
   display,
+  healthWindow,
   keys,
   mean,
   metrics,
@@ -89,8 +90,8 @@ export default function Health() {
     }
   }, [refresh, upload])
   const yesterday = before(now, 1)
-  const end = before(yesterday, offset)
-  const dates = windowDates(end, range)
+  const { latest, end, dates } = healthWindow(days ?? [], now, range, offset)
+  const pending = latest && !offset ? (days ?? []).filter((d) => d.date > end && d.date <= yesterday) : []
   const start = dates[0]
   const group = groups[which]
   const records = new Map(days?.map((d) => [d.date, d]))
@@ -109,7 +110,7 @@ export default function Health() {
       ),
     [days, start, end, db.foods, db.gaps],
   )
-  const stats = (k: Metric) => mean(subset.map((d) => reading(d, k)))
+  const stats = (k: Metric) => mean(latest ? subset.map((d) => reading(d, k)) : [])
   const { avg, n } = stats(metric)
   const prev = mean(windowDates(before(start, 1), range).map((d) => reading(records.get(d), metric)))
   const data = dates.map((d) => reading(records.get(d), metric))
@@ -118,13 +119,12 @@ export default function Health() {
     ?.map((d) => d.updated_at)
     .sort()
     .at(-1)
-  const latest = days?.findLast((d) => d.day_ok)
   const focus = dates.includes(selected) ? selected : (dates.findLast((d) => reading(records.get(d), metric) != null) ?? end)
   const chosen = records.get(focus)
   const row = records.get(detail)
   const earliest = before(now, 366) > '2026-10-01' ? before(now, 366) : '2026-10-01'
   const summary = !latest ? '尚無全天摘要' : latest.date === yesterday ? '已涵蓋昨天' : '全天摘要至 ' + fmtDate(latest.date)
-  const nights = dates.filter((d) => training.has(before(d, 1))).map((d) => records.get(d)?.sleep_s)
+  const nights = (latest ? dates : []).filter((d) => training.has(before(d, 1))).map((d) => records.get(d)?.sleep_s)
   const afterTraining = mean(nights)
   const tip =
     afterTraining.n >= 2
@@ -246,6 +246,7 @@ export default function Health() {
           </button>
         </section>
       )}
+      {!latest && !!days?.length && <p className="health-note">尚無全天摘要，暫不計算期間平均。仍可查看單日數值。</p>}
       <section className="card health-plot">
         <div className="health-metrics">
           {group.items.map((k) => {
@@ -358,7 +359,7 @@ export default function Health() {
       <section className="card health-coverage">
         <div className="row between">
           <h2>資料涵蓋</h2>
-          <span className="health-note">台北時間 · 截至昨天</span>
+          <span className="health-note">台北時間 · 截至 {fmtDate(end)}</span>
         </div>
         <div className="health-dates">
           {dates.map((d) => {
@@ -387,6 +388,22 @@ export default function Health() {
         <p className="health-note">
           全天摘要至少涵蓋 23 小時，仍可能有未配戴時段。睡眠與 HRV 另按實際夜數統計。點日期可查缺漏。
         </p>
+        {latest && !offset && end < yesterday && (
+          <div className="health-note">
+            {fmtDate(addDays(end, 1))}
+            {addDays(end, 1) !== yesterday && ' 至 ' + fmtDate(yesterday)} 尚無全天摘要，未納入平均。
+            {pending.length > 0 && (
+              <details>
+                <summary>查看較新的部分紀錄（{pending.length} 天）</summary>
+                {pending.map((d) => (
+                  <button key={d.date} className="ghost" onClick={() => setDetail(d.date)}>
+                    {fmtDate(d.date)} ›
+                  </button>
+                ))}
+              </details>
+            )}
+          </div>
+        )}
         {updated && (
           <span className="health-note">
             最近寫入 {when(updated)}

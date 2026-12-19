@@ -38,6 +38,18 @@ export function taipei(t = new Date()) {
   const get = (key: string) => parts.find((p) => p.type === key)?.value
   return get('year') + '-' + get('month') + '-' + get('day')
 }
+// Keep period boundaries identical for daytime, sleep, HRV and paired food metrics.
+export function healthWindow(days: readonly Day[], today: string, length: number, offset = 0) {
+  const yesterday = addDays(today, -1)
+  const latest = days.reduce<Day | undefined>(
+    (best, d) => (d.day_ok && d.date <= yesterday && (!best || d.date > best.date) ? d : best),
+    undefined,
+  )
+  // Until the first full record, show a calendar for browsing only.
+  const end = addDays(latest?.date ?? yesterday, -offset)
+  return { latest, end, dates: windowDates(end, length) }
+}
+
 export function windowDates(end: string, length: number) {
   return Array.from({ length }, (_, i) => addDays(end, i + 1 - length))
 }
