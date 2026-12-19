@@ -47,7 +47,8 @@ export function healthWindow(days: readonly Day[], today: string, length: number
   )
   // Until the first full record, show a calendar for browsing only.
   const end = addDays(latest?.date ?? yesterday, -offset)
-  return { latest, end, dates: windowDates(end, length) }
+  const coverageEnd = addDays(yesterday, -offset)
+  return { latest, end, dates: windowDates(end, length), coverageEnd, coverage: windowDates(coverageEnd, length) }
 }
 
 export function windowDates(end: string, length: number) {

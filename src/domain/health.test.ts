@@ -182,6 +182,8 @@ describe('健康頁統計區間', () => {
   it.each([7, 14, 30])('最近 %i 天跳過尾端部分摘要和缺日，保留區間內缺日', (n) => {
     const days = [partial, anchor, { ...full, date: today }]
     const current = healthWindow(days, today, n)
+    expect(current.coverage).toEqual(windowDates('2026-12-18', n))
+    expect(healthWindow(days, today, n, n).coverageEnd).toBe(windowDates(today, n + 2)[0])
     expect(current.end).toBe(anchor.date)
     expect(current.dates).toHaveLength(n)
     expect(current.dates.at(-1)).toBe(anchor.date)

@@ -90,8 +90,7 @@ export default function Health() {
     }
   }, [refresh, upload])
   const yesterday = before(now, 1)
-  const { latest, end, dates } = healthWindow(days ?? [], now, range, offset)
-  const pending = latest && !offset ? (days ?? []).filter((d) => d.date > end && d.date <= yesterday) : []
+  const { latest, end, dates, coverageEnd, coverage } = healthWindow(days ?? [], now, range, offset)
   const start = dates[0]
   const group = groups[which]
   const records = new Map(days?.map((d) => [d.date, d]))
@@ -100,7 +99,8 @@ export default function Health() {
     [db.logs],
   )
   const subset = (days ?? []).filter((d) => d.date >= start && d.date <= end)
-  const valid = subset.filter((d) => d.day_ok)
+  const covered = coverage.filter((d) => records.has(d))
+  const valid = covered.filter((d) => records.get(d)?.day_ok)
   const pair = useMemo(
     () =>
       pairEnergy(
@@ -359,10 +359,10 @@ export default function Health() {
       <section className="card health-coverage">
         <div className="row between">
           <h2>資料涵蓋</h2>
-          <span className="health-note">台北時間 · 截至 {fmtDate(end)}</span>
+          <span className="health-note">台北時間 · 截至 {offset ? fmtDate(coverageEnd) : '昨天'}</span>
         </div>
         <div className="health-dates">
-          {dates.map((d) => {
+          {coverage.map((d) => {
             const day = records.get(d)
             return (
               <button
@@ -379,31 +379,15 @@ export default function Health() {
         </div>
         <div className="health-key">
           <span>全天 {valid.length}</span>
-          <span>部分 {subset.length - valid.length}</span>
-          <span>缺資料 {dates.filter((d) => d >= earliest && !records.has(d)).length}</span>
+          <span>部分 {covered.length - valid.length}</span>
+          <span>缺資料 {coverage.filter((d) => d >= earliest && !records.has(d)).length}</span>
         </div>
-        {start < earliest && (
-          <span className="health-note">{dates.filter((d) => d < earliest).length} 天在可查範圍外，未列入缺漏。</span>
+        {coverage[0] < earliest && (
+          <span className="health-note">{coverage.filter((d) => d < earliest).length} 天在可查範圍外，未列入缺漏。</span>
         )}
         <p className="health-note">
           全天摘要至少涵蓋 23 小時，仍可能有未配戴時段。睡眠與 HRV 另按實際夜數統計。點日期可查缺漏。
         </p>
-        {latest && !offset && end < yesterday && (
-          <div className="health-note">
-            {fmtDate(addDays(end, 1))}
-            {addDays(end, 1) !== yesterday && ' 至 ' + fmtDate(yesterday)} 尚無全天摘要，未納入平均。
-            {pending.length > 0 && (
-              <details>
-                <summary>查看較新的部分紀錄（{pending.length} 天）</summary>
-                {pending.map((d) => (
-                  <button key={d.date} className="ghost" onClick={() => setDetail(d.date)}>
-                    {fmtDate(d.date)} ›
-                  </button>
-                ))}
-              </details>
-            )}
-          </div>
-        )}
         {updated && (
           <span className="health-note">
             最近寫入 {when(updated)}
