@@ -1,0 +1,381 @@
+"""Owner-only Fit Log API. Single process, loopback, same-origin reverse proxy."""
+
+import base64, hashlib, io, json, os, secrets, subprocess, sys, time, uuid, threading, sqlite3, datetime as dt, zoneinfo, tempfile
+from pathlib import Path
+from PIL import Image, ImageOps
+import food
+
+TZ = zoneinfo.ZoneInfo("Asia/Taipei")
+MEALS = ["早餐", "午餐", "晚餐", "點心", "飲料", "宵夜"]
+
+
+class Reject(Exception):
+    pass
+
+
+def require(ok, msg="資料格式不符，請重新輸入"):
+    if not ok:
+        raise Reject(msg)
+
+
+def today():
+    return dt.datetime.now(TZ).date().isoformat()
+
+
+def daycheck(day):
+    require(
+        dt.date.fromisoformat(day).isoformat() == day and day <= today(), "請核對日期"
+    )
+
+
+def read(day):
+    return food.request("read", day)["logs"]
+
+
+def find(rows, rid):
+    require(type(rid) == int and rid > 0)
+    hit = next((r for r in rows if r["id"] == rid), None)
+    require(hit, "找不到該筆紀錄，請同步後再試")
+    return hit
+
+
+pending = {}
+
+
+def prune():
+    for k, (exp, *_) in list(pending.items()):
+        if exp < time.monotonic():
+            pending.pop(k, None)
+
+
+def validate(row):
+    require(isinstance(row, dict) and row and not set(row) - food.fields)
+    for k, v in row.items():
+        if k in food.nums:
+            require(
+                (v is None and k != "kcal")
+                or type(v) in (int, float)
+                and 0 <= v <= 1000000
+            )
+        elif k == "extra":
+            require(
+                isinstance(v, dict)
+                and all(type(x) in (str, int, float) for x in v.values())
+            )
+        else:
+            require(
+                (v is None and k not in ("item", "source"))
+                or isinstance(v, str)
+                and 0 < len(v.strip()) <= 1500
+            )
+    if "source" in row:
+        require(row["source"] in ("估算", "標示", "官方"))
+    require(row.get("meal") in MEALS + [None])
+    if row.get("time"):
+        dt.time.fromisoformat(row["time"])
+
+
+def process(ask, plan, key, target=None):
+    prune()
+    action = plan["action"]
+    msg = plan["message"]
+    require(isinstance(msg, str) and len(msg) <= 8000)
+    if action == "answer":
+        return dict(action="answer", message=msg)
+    require(ask["mode"] != "query", "這是唯讀查詢，未寫入")
+    day = plan["day"]
+    daycheck(day)
+    rows = plan.get("rows") or []
+    require(isinstance(rows, list) and len(rows) <= 40)
+    for row in rows:
+        validate(row)
+    current = read(day)
+    if action == "add":
+        require(
+            ask["mode"] == "log" and not target and not ask.get("record_id") and rows
+        )
+        for row in rows:
+            if ask.get("meal"):
+                row["meal"] = ask["meal"]
+            require(
+                all(row.get(x) for x in ("item", "amount", "source"))
+                and row.get("kcal") is not None
+            )
+        # Identical food in the same meal needs manual review instead of a second automatic insert.
+        require(
+            not any(
+                r["item"].strip() == x["item"].strip()
+                and r.get("meal") == x.get("meal")
+                and r.get("amount") == x.get("amount")
+                for r in rows
+                for x in current
+            ),
+            "同餐已有相同品項及份量，請核對；確定要再記一次請手動新增",
+        )
+        ids = food.request("add", day, rows=rows, request_key=key)["affected_ids"]
+        require(len(ids) == len(rows), "請求可能已處理，請重新同步核對")
+        fresh = read(day)
+        saved = [find(fresh, i) for i in ids]
+        require(
+            all(matches(x, y) for x, y in zip(saved, rows)),
+            "入帳結果需要確認，請先同步，不要重送",
+        )
+        return dict(action="saved", message=msg, day=day, rows=saved)
+    require(action in ("edit", "delete") and len(rows) == int(action == "edit"))
+    old = find(current, plan["record_id"])
+    if target or ask.get("record_id"):
+        require(target == old, "指定紀錄已變更或不符，請重新查詢")
+    after = {**old, **rows[0]} if rows else None
+    require(after != old, "內容沒有變更")
+    token = secrets.token_urlsafe(32)
+    pending[token] = (time.monotonic() + 600, old, rows)
+    return dict(
+        action=action, message=msg, token=token, before=old, after=after, day=day
+    )
+
+
+def matches(saved, values):
+    return all(
+        saved.get(k) == v
+        or (
+            k == "time"
+            and v
+            and saved.get(k)
+            and dt.time.fromisoformat(saved[k]) == dt.time.fromisoformat(v)
+        )
+        for k, v in values.items()
+    )
+
+
+def confirm(token):
+    prune()
+    require(token in pending, "確認已失效，請重新查詢")
+    _, old, rows = pending.pop(token)
+    day = old["date"]
+    rid = old["id"]
+    action = "edit" if rows else "delete"
+    ids = food.request(action, day, rows=rows, record_id=rid, expected=old)[
+        "affected_ids"
+    ]
+    require(ids == [rid], "資料已變動，未套用，請重新同步")
+    fresh = read(day)
+    if rows:
+        require(matches(find(fresh, rid), rows[0]), "修改結果需重新確認")
+    else:
+        require(not any(x["id"] == rid for x in fresh), "刪除結果需重新確認")
+    return dict(
+        action="saved",
+        message="已修改" if rows else "已刪除",
+        day=day,
+        rows=[find(fresh, rid)] if rows else [],
+    )
+
+
+import httpx, uvicorn, asyncio
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+HERE = Path(__file__).resolve().parent
+PROFILE = Path.home() / ".hermes/profiles/nutrition"
+BASE = "/api/nutrition/"
+ORIGINS = set(os.environ.get("FIT_ORIGINS", "http://127.0.0.1:8082").split(","))
+STATE = Path.home() / ".local/share/webmaster/fit-api-state"
+lock = threading.Lock()
+cache = {}
+health_until = 0
+
+
+def clean(s):
+    try:
+        require(isinstance(s, str) and len(s) <= 3200000)
+        im = Image.open(
+            io.BytesIO(base64.b64decode(s, validate=True)),
+            formats=["JPEG", "PNG", "WEBP"],
+        )
+        require(im.width * im.height <= 6000000)
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        im.thumbnail((1600, 1600))
+        im.info.clear()
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=89)
+        return base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        raise Reject("圖片無效或過大，請換一張照片") from None
+
+
+def worker(data):
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(
+            os.environ,
+            HERMES_HOME=str(PROFILE),
+            TMPDIR=tmp,
+            PYTHONDONTWRITEBYTECODE="1",
+        )
+        p = subprocess.run(
+            [sys.executable, str(HERE / "webworker.py")],
+            input=json.dumps(data),
+            text=True,
+            capture_output=True,
+            env=env,
+            cwd=tmp,
+            timeout=330,
+        )
+        if p.returncode:
+            raise RuntimeError("worker")
+        return json.loads(p.stdout.rsplit("FITRESULT:", 1)[1])
+
+
+def ready():
+    global health_until
+    if health_until < time.monotonic():
+        if (
+            not (PROFILE / "skills/fit-log-food/SKILL.md").is_file()
+            or not worker({"probe": True})["ready"]
+        ):
+            raise RuntimeError("profile")
+        health_until = time.monotonic() + 90
+    return {"version": 1, "available": True}
+
+
+def owner(auth):
+    if not auth.startswith("Bearer ") or len(auth) > 8192:
+        return False
+    res = httpx.get(
+        "http://127.0.0.1:8082/auth/v1/user",
+        headers={"Authorization": auth},
+        timeout=4,
+        trust_env=False,
+    )
+    return res.status_code == 200 and str(uuid.UUID(res.json()["id"])) == food.run(
+        "SELECT user_id FROM public.settings"
+    )
+
+
+def ask(data, key):
+    mode = data["mode"]
+    require(mode in ("log", "manage", "query"))
+    day = data["day"]
+    daycheck(day)
+    meal = data.get("meal")
+    require(meal in MEALS + [None])
+    text = data.get("text", "").strip()
+    images = data.get("images", [])
+    require(
+        isinstance(images, list)
+        and len(images) <= 4
+        and (text or images)
+        and len(text) <= 3000
+    )
+    rid = data.get("record_id")
+    target = None
+    if rid is not None:
+        require(mode in ("manage", "query"))
+        target = find(read(day), rid)
+    request = dict(
+        mode=mode,
+        day=day,
+        meal=meal,
+        text=text,
+        record_id=rid,
+        target=target,
+        today=today(),
+        images=[clean(s) for s in images],
+    )
+    result = worker(request)
+    plan = result["plan"]
+    if plan["action"] in ("edit", "delete") and not target:
+        target = result.get("original")
+        require(target, "尚未查到原始紀錄，請選取要修改的品項")
+    return process(request, plan, key, target)
+
+
+def submit(path, data):
+    key = str(uuid.UUID(data["key"]))
+    now = time.time()
+    if not lock.acquire(blocking=False):
+        raise Reject("正在處理另一則請求，請稍後再試")
+    try:
+        for k in list(cache):
+            if cache[k][0] < now:
+                del cache[k]
+        digest = hashlib.sha256(
+            (path + json.dumps(data, sort_keys=True)).encode()
+        ).digest()
+        if key in cache:
+            _, prior, res = cache[key]
+            require(prior == digest, "請勿重複使用請求編號")
+            return res
+        STATE.mkdir(exist_ok=True, mode=0o700)
+        with sqlite3.connect(STATE / "requests.db") as db:
+            db.execute("create table if not exists seen(id text primary key, ts real)")
+            db.execute("delete from seen where ts<?", (now - 86400 * 30,))
+            require(
+                db.execute(
+                    "insert or ignore into seen values(?,?)", (key, now)
+                ).rowcount
+                == 1,
+                "此請求已受理，請先同步核對，勿再次送出",
+            )
+        res = confirm(data["token"]) if path == "confirm" else ask(data, key)
+        cache[key] = (time.time() + 600, digest, res)
+        return res
+    finally:
+        lock.release()
+
+
+def response(status, **kwargs):
+    return JSONResponse(
+        kwargs,
+        status_code=status,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+async def endpoint(req):
+    try:
+        if req.headers.get("origin") not in ORIGINS and (
+            req.method == "POST" or "origin" in req.headers
+        ):
+            return response(403)
+        if not await asyncio.to_thread(owner, req.headers.get("authorization", "")):
+            return response(401)
+        if req.method == "GET":
+            return response(200, **await asyncio.to_thread(ready))
+        if req.headers.get("content-type") != "application/json":
+            return response(415)
+        raw = bytearray()
+        async for part in req.stream():
+            if len(raw) + len(part) > 13000000:
+                return response(413)
+            raw.extend(part)
+        data = json.loads(raw)
+        require(isinstance(data, dict))
+        res = await asyncio.to_thread(submit, req.url.path.split("/")[-1], data)
+        return response(200, **res)
+    except Reject as e:
+        return response(409, error=str(e))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return response(422, error="無法確認資料格式，請核對紀錄後再試")
+    except Exception:
+        return response(503, error="暫時無法確認結果，請先同步核對，勿直接重送")
+
+
+app = Starlette(
+    routes=[
+        Route(BASE + "capabilities", endpoint, methods=["GET"]),
+        Route(BASE + "ask", endpoint, methods=["POST"]),
+        Route(BASE + "confirm", endpoint, methods=["POST"]),
+    ]
+)
+if __name__ == "__main__":
+    os.umask(0o077)
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=18762,
+        access_log=False,
+        proxy_headers=False,
+        log_level="warning",
+        limit_concurrency=12,
+    )

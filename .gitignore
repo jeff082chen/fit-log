@@ -4,3 +4,4 @@ dist
 *.log
 # 本機遷移測試用的個人資料副本
 supabase/test/fixtures/
+__pycache__/

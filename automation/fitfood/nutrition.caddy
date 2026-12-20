@@ -1,0 +1,6 @@
+  handle /api/nutrition/* {
+    request_body {
+      max_size 13MB
+    }
+    reverse_proxy host.docker.internal:18762
+  }

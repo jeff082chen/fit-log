@@ -83,7 +83,7 @@ export default function MealTools({ date: selectedDate, onAdd }: { date: string;
           最近吃過
         </button>
         <button className="ghost" onClick={() => start('ai')}>
-          AI 辨識
+          手動匯入
         </button>
         <button className="ghost" onClick={() => start('gap')}>
           標記漏記

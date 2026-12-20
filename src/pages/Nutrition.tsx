@@ -2,6 +2,7 @@ import { Scene, mealPose } from '../ui/Scenes'
 // 飲食：單日合計與目標進度、餐別明細（可新增、修改、刪除）、期間平均與趨勢
 
 import { useEffect, useMemo, useState } from 'react'
+import {useMealAssistant} from './MealAssistant'
 import MealTools from './MealTools'
 import { markGap, resolveGap, deleteFood, saveFood, today as todayStr, type FoodInput } from '../app/actions'
 import { useDB, useStore } from '../app/data'
@@ -63,6 +64,7 @@ export default function Nutrition() {
   const [editing, setEditing] = useState<FoodLog | 'new' | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const date = picked ?? today
+  const assistant=useMealAssistant(date)
   const pick = (d: string) => setPicked(!d || d === today ? null : d)
   const [range, setRange] = useState(1)
 
@@ -120,6 +122,7 @@ export default function Nutrition() {
             </button>
           </div>
         )}
+        {assistant.panel}
         <MealTools date={date} onAdd={() => setEditing('new')} />
         {dayGaps.length > 0 && (
           <div className="hint warn gap-note">
@@ -164,7 +167,7 @@ export default function Nutrition() {
             <span className="muted small">{r0(g.kcal)} kcal</span>
           </div>
           {g.items.map((f) => (
-            <FoodRow key={f.id} f={f} onEdit={() => setEditing(f)} />
+            <FoodRow onAI={typeof f.id==='number'?assistant.edit:undefined} key={f.id} f={f} onEdit={() => setEditing(f)} />
           ))}
         </section>
       ))}
@@ -419,7 +422,7 @@ function Goal({ p, why }: { p: GoalProgress; why: string }) {
   )
 }
 
-function FoodRow({ f, onEdit }: { f: FoodLog; onEdit: () => void }) {
+function FoodRow({ f, onEdit, onAI }: { f: FoodLog; onEdit: () => void; onAI?:(f:FoodLog)=>void }) {
   const [open, setOpen] = useState(false)
   const v = (x: number | null, unit = 'g') => (x === null ? '—' : `${r1(x)} ${unit}`)
   return (
@@ -458,6 +461,7 @@ function FoodRow({ f, onEdit }: { f: FoodLog; onEdit: () => void }) {
           >
             修改或刪除
           </button>
+          {onAI && <button className="link-btn" onClick={e=>{e.stopPropagation();onAI(f)}}>AI 修改</button>}
         </div>
       )}
     </div>

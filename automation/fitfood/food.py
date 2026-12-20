@@ -1,7 +1,6 @@
 import subprocess,json,datetime as dt,zoneinfo,math
 from typing import Literal
-from mcp.server.fastmcp import FastMCP
-app=FastMCP('fitfood')
+import uuid
 nums='kcal protein_g fat_g sat_fat_g carbs_g sugar_g fiber_g sodium_mg'.split()
 fields=set(nums+'meal note time item amount source extra'.split())
 def run(sql):
@@ -9,7 +8,7 @@ def run(sql):
     if p.returncode:raise RuntimeError('資料庫未確認成功；先按日期重新查詢，勿直接重送')
     return p.stdout.strip()
 def dateval(x):return dt.date.fromisoformat(x)
-def request(action,day='',end='',rows=None,record_id=0,test=False):
+def request(action,day='',end='',rows=None,record_id=0,test=False,*,request_key=None,expected=None):
     today=dt.datetime.now(zoneinfo.ZoneInfo('Asia/Taipei')).date()
     d=dateval(day) if day else today
     last=dateval(end) if end else d
@@ -27,8 +26,12 @@ def request(action,day='',end='',rows=None,record_id=0,test=False):
     if action in ('edit','delete','clear_gap'):
         if type(record_id)!=int or record_id<=0:raise ValueError('先查唯一 id')
         where=f"date='{d}' AND id={record_id}"
+    guard=''
+    if expected is not None and action in ('edit','delete'):
+        snapshot=json.dumps(expected,allow_nan=False).encode().hex()
+        guard=f" AND (to_jsonb(a)-'user_id'-'client_id'-'created_at'-'updated_at')=convert_from(decode('{snapshot}','hex'),'UTF8')::jsonb"
     if action in ('delete','clear_gap'):
-        sql+=f'DELETE FROM public.{table} WHERE {where} RETURNING id;'
+        sql+=f'DELETE FROM public.{table} AS a WHERE {where}{guard} RETURNING id;'
     elif action in ('add','edit','gap'):
         if not rows or not 1<=len(rows)<=(40 if action=='add' else 1):raise ValueError('請核對品項數量')
         for row in rows:
@@ -39,13 +42,15 @@ def request(action,day='',end='',rows=None,record_id=0,test=False):
             if action=='add' and (not all(str(row.get(k) or '').strip() for k in ['item','amount','source']) or row.get('kcal') is None):raise ValueError('缺少品項、份量、熱量或來源')
             if 'extra' in row and not isinstance(row['extra'],dict):raise ValueError('extra 必須為物件')
             if action=='add':row.setdefault('extra',{})
+        if request_key and action=='add':
+            rows=[dict(row,client_id=str(uuid.uuid5(uuid.UUID(request_key),str(i)))) for i,row in enumerate(rows)]
         cols=sorted(set().union(*rows)); names=','.join(cols)
         payload=json.dumps(rows,ensure_ascii=False,allow_nan=False).encode()
         if len(payload)>50000:raise ValueError('資料過長')
         source=f"jsonb_populate_recordset(NULL::public.{table},convert_from(decode('{payload.hex()}','hex'),'UTF8')::jsonb) AS x"
         if action=='edit':
             expr=','.join(f'{k}=x.{k}' for k in cols)
-            sql+=f"UPDATE public.food_logs AS a SET {expr} FROM {source} WHERE a.date='{d}' AND a.id={record_id} RETURNING a.id;"
+            sql+=f"UPDATE public.food_logs AS a SET {expr} FROM {source} WHERE a.date='{d}' AND a.id={record_id}{guard} RETURNING a.id;"
         else:
             sql+=f"INSERT INTO public.{table}(user_id,date,{names}) SELECT (SELECT user_id FROM public.settings),'{d}',"+','.join('x.'+k for k in cols)+f' FROM {source} ON CONFLICT DO NOTHING RETURNING id;'
     elif action!='read':raise ValueError('不支援')
@@ -53,13 +58,16 @@ def request(action,day='',end='',rows=None,record_id=0,test=False):
     sql+=f"SELECT jsonb_build_object('today','{today}','logs',{query('food_logs')},'gaps',{query('food_gaps')},'targets',(SELECT nutrition_targets FROM public.settings));"
     lines=run(sql+('ROLLBACK' if test else 'COMMIT')).splitlines()
     result=json.loads(lines[-1]);result['affected_ids']=list(map(int,lines[:-1]));return result
-@app.tool()
 def meals(action:Literal['read','add','gap','edit','delete','clear_gap'],day:str='',end:str='',rows:list[dict]|None=None,record_id:int=0)->dict:
     '''本人 Fit Log。日期 YYYY-MM-DD 預設台北今日，read 可含 end。add 用 rows，每項 item,amount,kcal,source 必填，另可填 meal,time,protein_g,fat_g,carbs_g,sat_fat_g,sugar_g,fiber_g,sodium_mg,extra,note。gap 用一列 meal,note。edit 用單列變更值。edit/delete/clear_gap 必須提供原日期和 record_id。回傳 affected_ids 及日期範圍內紀錄與目標。'''
     return request(action,day,end,rows,record_id)
-@app.tool()
 def composition(ingredient:str)->list[dict]:
     """唯讀食藥署公開食品營養資料，每 100 克。輸入單一食材中文名或編號；先核對生熟與描述，未列值未知。非私人帳本。"""
     from tfda import lookup
     return lookup(ingredient)
-if __name__=='__main__':app.run(transport='stdio')
+if __name__=='__main__':
+    from mcp.server.fastmcp import FastMCP
+    app=FastMCP('fitfood')
+    app.tool()(meals)
+    app.tool()(composition)
+    app.run(transport='stdio')
