@@ -16,10 +16,10 @@
 | [資料說明](docs/DATA_GUIDE.md) | LLM、分析工具 | 每張表與欄位的意義、單位、計算方式；附在匯出檔裡 |
 | [飲食紀錄 skill](.claude/skills/fit-log-food/SKILL.md) | AI 助理 | 依照片與文字估算飲食並寫入 |
 | [月報 skill](.claude/skills/fit-log-monthly-report/SKILL.md) | AI 助理 | 查詢資料庫產生每月摘要 |
-| [Garmin 每日同步](.claude/schedules/fit-log-garmin.md) | AI 助理 | 每日活動、睡眠與 HRV 匯入[私有資料表](supabase/garmin.sql)，供健康頁與月報分析 |
-| [月報排程](.claude/schedules/fit-log-monthly-report.md) | AI 助理 | 每月 1 日台北時間 07:53 自動產生上個完整曆月的月報，備份遮蔽個人識別碼 |
+| [Garmin 每日三次同步](.claude/schedules/fit-log-garmin.md) | Python | 每日活動、睡眠與 HRV 匯入[私有資料表](supabase/garmin.sql)，供健康頁與月報分析 |
+| [月報排程](.claude/schedules/fit-log-monthly-report.md) | AI 助理 | 每月 1 日台北時間 08:10 自動產生上個完整曆月的月報，備份遮蔽個人識別碼 |
 
-[操作指示](.claude/fit-log-instructions.txt)、skill 與排程以本 repo 為正本，各平台副本的同步狀態記在 [.claude/README.md](.claude/README.md)。餐點可在對話中記錄，也能從飲食頁複製辨識指示。AI 助理直接寫入並回讀驗證，只有確認新增失敗的品項才需要回貼 JSON。
+[操作指示](.claude/fit-log-instructions.txt)、skill 與排程以本 repo 為正本，環境選擇與手動套用方式見 [.claude/README.md](.claude/README.md)。餐點可在對話中記錄，也能從飲食頁複製辨識指示。AI 助理直接寫入並回讀驗證，只有確認新增失敗的品項才需要回貼 JSON。
 
 ## 功能
 

@@ -1,0 +1,65 @@
+import subprocess,json,datetime as dt,zoneinfo,math
+from typing import Literal
+from mcp.server.fastmcp import FastMCP
+app=FastMCP('fitfood')
+nums='kcal protein_g fat_g sat_fat_g carbs_g sugar_g fiber_g sodium_mg'.split()
+fields=set(nums+'meal note time item amount source extra'.split())
+def run(sql):
+    p=subprocess.run(['/usr/local/bin/docker','exec','-i','webmaster-fitdb-1','psql','-XqAt','-v','ON_ERROR_STOP=1','-U','nutrition_agent','-d','postgres'],input="SET statement_timeout='6s';\n"+sql+';\n',capture_output=True,text=True,timeout=15)
+    if p.returncode:raise RuntimeError('資料庫未確認成功；先按日期重新查詢，勿直接重送')
+    return p.stdout.strip()
+def dateval(x):return dt.date.fromisoformat(x)
+def request(action,day='',end='',rows=None,record_id=0,test=False):
+    today=dt.datetime.now(zoneinfo.ZoneInfo('Asia/Taipei')).date()
+    d=dateval(day) if day else today
+    last=dateval(end) if end else d
+    if not 0<=(last-d).days<=30 or (action!='read' and (d>today or last!=d)):raise ValueError('請核對日期，最多查 31 天')
+    sql='BEGIN; '
+    if action=='test' and test:
+        return json.loads(run(r'''BEGIN;
+        INSERT INTO public.food_logs(user_id,date,item,amount,kcal,source) SELECT user_id,'2001-01-01','test','1',1,'估算' FROM public.settings RETURNING id AS lid \gset
+        UPDATE public.food_logs SET kcal=2 WHERE id=:lid;
+        SELECT json_build_object('ok',kcal=2) FROM public.food_logs WHERE id=:lid;
+        DELETE FROM public.food_logs WHERE id=:lid;
+        INSERT INTO public.food_gaps(user_id,date,meal) SELECT user_id,'2001-01-01','早餐' FROM public.settings RETURNING id AS gid \gset
+        DELETE FROM public.food_gaps WHERE id=:gid;ROLLBACK'''))
+    table='food_gaps' if action in ('gap','clear_gap') else 'food_logs'
+    if action in ('edit','delete','clear_gap'):
+        if type(record_id)!=int or record_id<=0:raise ValueError('先查唯一 id')
+        where=f"date='{d}' AND id={record_id}"
+    if action in ('delete','clear_gap'):
+        sql+=f'DELETE FROM public.{table} WHERE {where} RETURNING id;'
+    elif action in ('add','edit','gap'):
+        if not rows or not 1<=len(rows)<=(40 if action=='add' else 1):raise ValueError('請核對品項數量')
+        for row in rows:
+            if not row or set(row)-(fields if action!='gap' else {'meal','note'}):raise ValueError('欄位不符')
+            for k in set(row)&set(nums):
+                v=row[k]
+                if v is not None and (type(v) not in (float,int) or not math.isfinite(v) or v<0):raise ValueError('營養值不符')
+            if action=='add' and (not all(str(row.get(k) or '').strip() for k in ['item','amount','source']) or row.get('kcal') is None):raise ValueError('缺少品項、份量、熱量或來源')
+            if 'extra' in row and not isinstance(row['extra'],dict):raise ValueError('extra 必須為物件')
+            if action=='add':row.setdefault('extra',{})
+        cols=sorted(set().union(*rows)); names=','.join(cols)
+        payload=json.dumps(rows,ensure_ascii=False,allow_nan=False).encode()
+        if len(payload)>50000:raise ValueError('資料過長')
+        source=f"jsonb_populate_recordset(NULL::public.{table},convert_from(decode('{payload.hex()}','hex'),'UTF8')::jsonb) AS x"
+        if action=='edit':
+            expr=','.join(f'{k}=x.{k}' for k in cols)
+            sql+=f"UPDATE public.food_logs AS a SET {expr} FROM {source} WHERE a.date='{d}' AND a.id={record_id} RETURNING a.id;"
+        else:
+            sql+=f"INSERT INTO public.{table}(user_id,date,{names}) SELECT (SELECT user_id FROM public.settings),'{d}',"+','.join('x.'+k for k in cols)+f' FROM {source} ON CONFLICT DO NOTHING RETURNING id;'
+    elif action!='read':raise ValueError('不支援')
+    def query(t):return f"(SELECT coalesce(jsonb_agg(to_jsonb(a)-'user_id'-'client_id'-'created_at'-'updated_at' ORDER BY date,id),'[]') FROM public.{t} a WHERE date BETWEEN '{d}' AND '{last}')"
+    sql+=f"SELECT jsonb_build_object('today','{today}','logs',{query('food_logs')},'gaps',{query('food_gaps')},'targets',(SELECT nutrition_targets FROM public.settings));"
+    lines=run(sql+('ROLLBACK' if test else 'COMMIT')).splitlines()
+    result=json.loads(lines[-1]);result['affected_ids']=list(map(int,lines[:-1]));return result
+@app.tool()
+def meals(action:Literal['read','add','gap','edit','delete','clear_gap'],day:str='',end:str='',rows:list[dict]|None=None,record_id:int=0)->dict:
+    '''本人 Fit Log。日期 YYYY-MM-DD 預設台北今日，read 可含 end。add 用 rows，每項 item,amount,kcal,source 必填，另可填 meal,time,protein_g,fat_g,carbs_g,sat_fat_g,sugar_g,fiber_g,sodium_mg,extra,note。gap 用一列 meal,note。edit 用單列變更值。edit/delete/clear_gap 必須提供原日期和 record_id。回傳 affected_ids 及日期範圍內紀錄與目標。'''
+    return request(action,day,end,rows,record_id)
+@app.tool()
+def composition(ingredient:str)->list[dict]:
+    """唯讀食藥署公開食品營養資料，每 100 克。輸入單一食材中文名或編號；先核對生熟與描述，未列值未知。非私人帳本。"""
+    from tfda import lookup
+    return lookup(ingredient)
+if __name__=='__main__':app.run(transport='stdio')

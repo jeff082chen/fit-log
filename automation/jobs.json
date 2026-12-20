@@ -1,0 +1,79 @@
+{
+  "timezone": "Asia/Taipei",
+  "profile": "webmaster",
+  "jobs": [
+    {
+      "key": "renew",
+      "name": "Garmin Personal API 金鑰到期前提醒",
+      "schedule": "2027-12-12T09:00:00+08:00",
+      "delivery": "inbox",
+      "model": "claude-opus-5-5",
+      "provider": "anthropic",
+      "catch_up": true,
+      "no_agent": false,
+      "rules": [
+        "automation/garmin/renew.md"
+      ],
+      "sql": [],
+      "local": [],
+      "supabase": [],
+      "script": "automation/garmin/garmin-renew-2027.py"
+    },
+    {
+      "key": "garmin",
+      "name": "Fit Log · Garmin 官方 API 同步（每日三次）",
+      "schedule": "53 7,13,21 * * *",
+      "delivery": "local",
+      "model": null,
+      "provider": null,
+      "catch_up": true,
+      "no_agent": true,
+      "rules": [
+        ".claude/schedules/fit-log-garmin.md"
+      ],
+      "sql": [],
+      "local": [
+        "automation/adapters/local-postgres/garmin.md"
+      ],
+      "supabase": [
+        "automation/adapters/supabase/garmin.md"
+      ],
+      "script": "automation/garmin/garmin-daily.sh"
+    },
+    {
+      "key": "report",
+      "name": "Fit Log · 健身健康月報",
+      "schedule": "10 8 1 * *",
+      "delivery": "inbox",
+      "model": "claude-opus-5-5",
+      "provider": "anthropic",
+      "catch_up": true,
+      "no_agent": false,
+      "rules": [
+        ".claude/schedules/fit-log-monthly-report.md",
+        ".claude/skills/fit-log-monthly-report/SKILL.md"
+      ],
+      "sql": [
+        "automation/adapters/postgres/report.md"
+      ],
+      "local": [
+        "automation/adapters/local-postgres/report.md"
+      ],
+      "supabase": [
+        "automation/adapters/supabase/report.md"
+      ],
+      "script": null
+    }
+  ],
+  "nutrition": {
+    "rules": [
+      ".claude/skills/fit-log-food/SKILL.md"
+    ],
+    "local": [
+      "automation/adapters/fitfood-mcp/food.md"
+    ],
+    "supabase": [
+      "automation/adapters/supabase/food.md"
+    ]
+  }
+}

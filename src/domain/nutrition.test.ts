@@ -120,16 +120,18 @@ describe('飲食資料品質', () => {
   it('補記指示帶入所選日期，公開指示與複製內容不含私人 UUID', () => {
     const prompt = photoPrompt('2026-12-11')
     expect(prompt).toContain('2026-12-11')
-    expect(instructions).toContain('User ID：<FIT_LOG_USER_ID>')
+    expect(instructions).toContain('fit-log-food/SKILL.md')
+    expect(prompt).not.toMatch(/execute_sql|INSERT|Supabase|user_id/)
+    expect(prompt).toContain('逐項補齊')
     for (const source of [instructions, foodSkill, prompt]) {
       expect(source).not.toMatch(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i)
       expect(source).toContain('入帳狀態待確認')
     }
   })
-  it('操作指示、飲食 skill 與網站失敗草稿的範例一致且可匯入', () => {
+  it('飲食 skill 與網站失敗草稿的範例一致且可匯入', () => {
     const example = (source: string) => source.split('\n').find((line) => line.startsWith('[{')) ?? ''
-    const raw = example(instructions)
-    expect(example(foodSkill)).toBe(raw)
+    const raw = example(foodSkill)
+    expect(raw.length).toBeGreaterThan(0)
     expect(example(photoPrompt('2026-12-11'))).toBe(raw)
     const [f] = parseDraft('```json\n' + raw + '\n```')
     expect(draftIssues(f)).toEqual([])
