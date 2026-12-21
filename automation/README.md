@@ -38,6 +38,8 @@ python3 automation/verify_live.py
 - 用 Hermes App 內建 Python（需 Hermes runtime、Starlette、uvicorn、httpx、Pillow）執行 `automation/fitfood/test_web.py`，會自建並清掉斷網的臨時 PostgreSQL 容器，與正式資料庫分開。另跑 `npm test`、`npm run typecheck` 和本機版建置；確認 PWA 產物未帶入雲端專案 ID。
 - 手動備份再將 `food.py`、`tfda.py`、`webapi.py`、`webworker.py`、`web-rules.md` 同步到 `~/.local/share/webmaster/fit-api/`，不要同步測試檔或密鑰。用同一個 Hermes Python 執行 `webapi.py`；Mac 服務 `local.webmaster.fit-api`。修改後只重啟此服務。Caddy 配置先從 stdin 驗證，若掛載的單檔仍為舊長度，只重建 fitweb。先發布帶雜湊的 assets，再換 index 及 sw.js，保留前版 assets。驗收未登入 401、跨來源 403、登入後唯讀圖片估算，以及本機和私人 HTTPS 的靜態檔。Hermes 更新後重測 worker。
 
+`report` 使用 Opus 5.5 high；`nutrition` 使用 Opus 5.5 medium。手動同步時以 `hermes -p nutrition config set agent.reasoning_overrides.claude-opus-5-5 medium` 設定兩個飲食入口，需搭配新版 `webworker.py`。排程另依 jobs.json 設定 `--reasoning-effort`。
+
 ## 本機災難復原
 
 [加密備份、外接複製與新機重建](recovery/README.md)。公開程式不含個人資料，復原須另備加密快照及解密金鑰。

@@ -62,7 +62,8 @@
       "supabase": [
         "automation/adapters/supabase/report.md"
       ],
-      "script": null
+      "script": null,
+      "reasoning_effort": "high"
     }
   ],
   "nutrition": {
@@ -74,6 +75,9 @@
     ],
     "supabase": [
       "automation/adapters/supabase/food.md"
-    ]
+    ],
+    "model": "claude-opus-5-5",
+    "provider": "anthropic",
+    "reasoning_effort": "medium"
   }
 }

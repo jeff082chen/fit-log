@@ -35,7 +35,10 @@ def run(data, profile):
     from hermes_cli.config import load_env, load_config
 
     load_env()
-    cfg = load_config()["model"]
+    from hermes_constants import resolve_reasoning_config
+
+    settings = load_config()
+    cfg = settings["model"]
     from hermes_cli.runtime_provider import resolve_runtime_provider
 
     p = resolve_runtime_provider(requested=cfg["provider"], target_model=cfg["default"])
@@ -115,6 +118,7 @@ def run(data, profile):
     a = run_agent.AIAgent(
         **{k: p.get(k) for k in ("api_key", "base_url", "provider", "api_mode")},
         model=cfg["default"],
+        reasoning_config=resolve_reasoning_config(settings, cfg["default"]),
         enabled_toolsets=["fitweb"],
         quiet_mode=True,
         skip_context_files=True,
