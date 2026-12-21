@@ -66,6 +66,8 @@ python3 ops/vault.py copy "backups/$STAMP" "/Volumes/外接硬碟名稱"
 
 專用環境位於 `~/.local/share/webmaster/envs/`，基底為 pyenv CPython 3.12.9，不可移除基底。Garmin：psycopg 與 psycopg-binary 3.3.10、typing-extensions 4.16.0；FSRS：fsrs-rs-python 0.9.3；ai-usage：只用標準函式庫。執行時不透過 uv，環境不隨備份搬機。先安裝 pyenv 3.12.9、uv，再執行 `bash ~/.local/share/webmaster/ops/setup-envs.sh`，新環境要能下載 wheel。可指定 `UV_BIN`；檢查失敗時先停止相關服務並將有問題的環境另存，再重建，不要直接覆蓋。
 
+用量儀表板的 LaunchAgent 應直接以 `~/.local/share/webmaster/envs/ai-usage/bin/python` 執行。更換設定後，比對 `launchctl print "gui/$(id -u)/local.webmaster.ai-usage"` 的 program 與 PID，並以 `lsof -nP -iTCP:18765 -sTCP:LISTEN` 確認同一程序提供服務。另測本機及私人 HTTPS 頁面可正常讀取資料、無身分的代理請求回應 403；只看 plist 不足以確認已切換。
+
 ### 手動發布與回復
 
 工作目錄 `cd ~/.local/share/webmaster`；兩個 repo 在 `~/Desktop/webmaster/` 下並列，先各自 `npm ci`。部署工具來自 Fit Log `automation/recovery/`：`build.sh` 放到 `stage/`，`release.py`、`setup-envs.sh`、`backup.sh`、`vault.py` 放到 `ops/`。兩個 Caddy 共用唯讀掛載 `./web:/srv:ro`，各自 root 限 `/srv/daily-vocab`、`/srv/fit-log`，不得掛載整個 stage。舊版單站掛載需同步調整 Compose、Caddy，驗證後只重建兩個 web 容器。

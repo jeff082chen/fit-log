@@ -8,7 +8,7 @@
 
 | 項目 | 內容 |
 |---|---|
-| 網址 | 目前正式：本機部署 `http://127.0.0.1:8082/fit-log/`，行動裝置經 Tailscale 私人 HTTPS；遷移前：https://jeff082chen.github.io/fit-log/ （見 README「部署」） |
+| 網址 | 目前正式：本機部署 `http://127.0.0.1:8082/fit-log/`，行動裝置經 Tailscale 私人 HTTPS；舊 GitHub Pages 已停用（見 README「部署」） |
 | 前端 | Vite＋React 18＋TypeScript 單頁應用。資料直接走 PostgREST；本機版另有飲食 API（`automation/fitfood/webapi.py`） |
 | 資料庫／登入 | 目前正式：本機 Docker 自架 PostgreSQL 17＋GoTrue＋PostgREST（Supabase 相容，含 Row Level Security）；遷移前：Supabase 雲端專案 id `pagfhiqhoxschnzwnbak` |
 | 前端偏好 | 角色開關與單組／列表存在 localStorage，與登入無關。飲食插畫由所選日期的最後一筆品項決定，依伺服器編號及其後的本機新增順序顯示。 |
@@ -165,11 +165,13 @@ ZIP 在瀏覽器使用 @zip.js/zip.js 逐一讀取指定條目，最多掃描 50
   - 執行後自動檢查：各動作組數與次數總和不變、每日紀錄都有對應、有目標的課表都有動作、沒有未結束的訓練、身體組成筆數不變；任何一項不符就整個復原。
 - **本機測試**：`supabase/test/run_migration.sh <v1 資料副本>` 在本機 Postgres 建立 v1 結構、匯入資料、執行遷移；再跑 `supabase/test/v2_checks.sql`（RLS、`apply_plan`、`restore_backup` 來回）。
 
-### 上線程序
+### v1 → v2 上線紀錄（歷史，勿在現行資料庫重跑）
+
+目前發布流程見 [本機發布與回復](../automation/recovery/README.md#手動發布與回復)。推送到 `main` 不會部署網站；回滾前端也不會還原資料庫。
 
 1. 在 v1 App 匯出 JSON，並以 SQL dump 備份所有資料表，存在專案檔案區（不放進 repo）。
 2. 經使用者確認後，在 Supabase 依序執行 `schema.sql`、`migrate_v1_to_v2.sql`。
-3. 合併 PR，GitHub Actions 部署。
+3. 當時合併 PR 後由 GitHub Actions 發布至 Pages，此流程已停用。
 4. 以 SQL 核對筆數與 Cycle 計數，使用者在手機上確認。
 5. 遷移到部署完成之間舊版 App 讀不到資料，選在不會訓練的時段。
 
