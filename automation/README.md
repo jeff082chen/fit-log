@@ -24,9 +24,9 @@ python3 automation/verify_live.py
 
 ## Fit Log 特例
 
-- `garmin` 是 script-only，不貼 prompt；本機私有執行目錄 `~/.local/share/webmaster/garmin-runtime/` 放 `garmin/{garmin,garmin_local}.py`，使用 uv offline 與鑰匙圈。測試 `cd automation/garmin && uv run --offline --script garmin_local.py --dry-run`。`garmin-daily.sh` 與 `garmin-renew-2027.py` 手動複製至 `~/.hermes/profiles/webmaster/scripts/`。`renew` 是私人金鑰提醒，無 Supabase 版；換金鑰另改一次性日期、檔名和指示。提醒發出後請移除或換新日期；比對器會提示舊排程失效。
+- `garmin` 是 script-only，不貼 prompt；本機私有執行目錄 `~/.local/share/webmaster/garmin-runtime/` 放 `garmin/{garmin,garmin_local}.py`，使用 `automation/recovery/setup-envs.sh` 建立的專用環境與鑰匙圈。測試 `cd automation/garmin && ~/.local/share/webmaster/envs/garmin/bin/python -B garmin_local.py --dry-run`。`garmin-daily.sh` 與 `garmin-renew-2027.py` 手動複製至 `~/.hermes/profiles/webmaster/scripts/`。`renew` 是私人金鑰提醒，無 Supabase 版；換金鑰另改一次性日期、檔名和指示。提醒發出後請移除或換新日期；比對器會提示舊排程失效。
 - `report` 使用 `supabase/schema.sql` 的 security_invoker view 定義展開本人限定查詢。`python3 automation/check_report.py` 用本機 fit_report 唯讀 EXPLAIN，不寫資料。
-- `python3 automation/render.py nutrition local` 產生完整飲食 Skill；比對後手動貼到 `~/.hermes/profiles/nutrition/skills/fit-log-food/SKILL.md`，開新對話；雲端用 `nutrition supabase`。修改共用規則後 `python3 automation/meal_prompt.py --write` 重建網站的 `src/domain/meal-prompt.txt`，不要手改產物。再跑 `npm test`、`npm run typecheck` 並個別建置網站。GitHub Pages 原有部署工作流獨立，push 前先確認。
+- `python3 automation/render.py nutrition local` 產生完整飲食 Skill；比對後手動貼到 `~/.hermes/profiles/nutrition/skills/fit-log-food/SKILL.md`，開新對話；雲端用 `nutrition supabase`。修改共用規則後 `python3 automation/meal_prompt.py --write` 重建網站的 `src/domain/meal-prompt.txt`，不要手改產物。再跑 `npm test`、`npm run typecheck` 並個別建置網站。工作流只測試、建置，不部署 Pages。
 - `fitfood/` 的 `food.py`、`tfda.py`、`test_food.py`、`test_tfda.py` 手動複製至 `~/.local/share/webmaster/food/`，以同層 `foodenv` 安裝 requirements，stdio 入口 `food.py`，只給 nutrition 使用 `meals`、`composition`。更改工具後在該 Profile 重載 MCP 並開新對話。測試 `foodenv/bin/python food/test_food.py` 使用測試日期與回滾，序號可能遞增；`foodenv/bin/python food/test_tfda.py` 只讀公開資料。
 - 食藥署[食品營養成分資料集](https://data.gov.tw/dataset/8543)，政府資料開放授權條款。手動下載 https://data.fda.gov.tw/data/opendata/export/20/csv 的 ZIP，再 `python3 automation/fitfood/tfda.py /path/to/zip` 更新本機 `~/.local/share/webmaster/tfda20.json`。索引日期不是樣品調查日期，不把樣品當成特定品牌。索引本身無外部查詢或自動下載。
 

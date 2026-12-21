@@ -137,7 +137,12 @@ def sources(out):
     with (out / "food.lock").open("w") as f:
         sp.run(
             [
-                str(HOME / ".local/bin/uv"),
+                os.environ.get("UV_BIN")
+                or str(
+                    HOME / ".local/bin/uv"
+                    if (HOME / ".local/bin/uv").is_file()
+                    else "/opt/homebrew/bin/uv"
+                ),
                 "pip",
                 "freeze",
                 "--python",

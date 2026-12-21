@@ -14,7 +14,7 @@
 | 前端偏好 | 角色開關與單組／列表存在 localStorage，與登入無關。飲食插畫由所選日期的最後一筆品項決定，依伺服器編號及其後的本機新增順序顯示。 |
 | 插畫 | src/ui/Scenes.tsx 管理場景與對照，public/coast 的 WebP 圖片包含單張、上下兩格和四格圖集，只有明確對應的圖格會顯示。 |
 | 離線 | Service worker（vite-plugin-pwa）快取 App 本身；資料與待送操作存在 IndexedDB |
-| 部署 | 本機版：手動建置同源版本後發布（日常用 Mac 私有的 `build.sh`，換機重建用 `automation/recovery/rebuild.sh`），見 README「部署」。GitHub Pages 版：推送到 `main`（或手動執行 workflow）由 GitHub Actions 型別檢查、測試、建置後部署；PR 只檢查不部署 |
+| 部署 | 正式環境是本機 Caddy，同源建置、驗證後切換，可回滾；`automation/recovery/` 提供工具。CI 僅驗證，不部署 Pages |
 | 測試 | Vitest（計算邏輯與資料層）；SQL 在本機 Postgres 測試（見第 8 節） |
 
 ```

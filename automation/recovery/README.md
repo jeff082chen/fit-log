@@ -14,7 +14,7 @@ umask 077
 R="$HOME/recovered-webmaster"   # 必須尚不存在
 python3 vault.py verify "$SNAP" && python3 vault.py extract "$SNAP" "$R" "$KEY"
 W="$R/.local/share/webmaster"
-cd "$W/stage" && docker compose config -q
+(cd "$W/stage" && docker compose config -q)
 ```
 
 `extract` 解密網站與 runtime，檢查啟動檔、SQLite、排程、原始碼封存；不載入設定、不啟動排程、不匯入正式庫。還原的 `Desktop/webmaster/local/LOCAL-DEPLOYMENT.md` 為私人拓撲與維運說明；`ops/sources/versions.json` 記錄對應的兩個 Git commit。若有 GitHub，將兩個 repo 分別 clone 到**另一個**空的共同目錄，目錄名稱為 `fit-log` 和 `daily-vocab`，分別 checkout 清單中的 commit。也可使用 `$R/Desktop/webmaster` 內隨附的兩個原始碼快照（不含 `.git`）。
@@ -23,11 +23,11 @@ cd "$W/stage" && docker compose config -q
 
 ```bash
 (cd fit-log && npm ci && npm run typecheck && npm test)
-(cd daily-vocab && npm test)
+(cd daily-vocab && npm ci && npm test)
 bash fit-log/automation/recovery/rebuild.sh "$R/rebuilt" "$W/stage/web/daily-vocab/supabase.js"
 ```
 
-上述為本機同源版本，與 Pages 的一般 `npm run build` 不同。先核對產物再切換；不要把還原的 `.env` 放進 web 根目錄。`dashboard/` 是去識別版本，預設只服務本機；遠端需設 `USAGE_HTTPS_HOST`（完整 host:port）、正確 Tailscale socket 及本人登入，`USAGE_JOB_LABELS` 可用 JSON 指定工作 ID 與簡稱。完整私人版隨加密備份還原。
+上述為本機同源版本，與直接使用雲端設定的 `npm run build` 不同。先核對產物再切換；不要把還原的 `.env` 放進 web 根目錄。`dashboard/` 是去識別版本，預設只服務本機；遠端需設 `USAGE_HTTPS_HOST`（完整 host:port）、正確 Tailscale socket 及本人登入，`USAGE_JOB_LABELS` 可用 JSON 指定工作 ID 與簡稱。完整私人版隨加密備份還原。
 
 ### 還原 PostgreSQL
 
@@ -39,7 +39,7 @@ bash fit-log/automation/recovery/restore-db.sh "$SNAP" "$KEY" "$W/stage" webmast
 
 先檢查 Auth 帳數、業務表、角色與 RLS。切換時停用舊機寫入，使用最新一致的快照。**新機空目錄**才把 `$W` 移至 `~/.local/share/webmaster`、將程式碼置於 `~/Desktop/webmaster`；已有檔案請逐項比對，不整包覆蓋。設定檔、金鑰、暫存和資料庫均僅本人可讀。另將私鑰安全安裝為 `ops/backup.key`（0600）；保留離線副本。
 
-1. 重新建立 `foodenv`：在正式維運根目錄執行 `uv venv --python 3.12 foodenv`、`uv pip sync --python foodenv/bin/python ops/sources/food.lock`。Garmin 依腳本內依賴預先準備 uv 快取，先 `uv run --script garmin_local.py --dry-run`；正常排程使用離線模式。重新設定 Garmin 鑰匙圈，確認綁定身分。核對 Hermes Python 與 `automation/fitfood/` 的依賴。
+1. 先執行 `bash ops/setup-envs.sh`（見末節），重新建立 `foodenv`：在正式維運根目錄執行 `uv venv --python 3.12 foodenv`、`uv pip sync --python foodenv/bin/python ops/sources/food.lock`。重新設定 Garmin 鑰匙圈及帳號綁定，啟動兩個資料庫後才在 `garmin-runtime` 執行 `../envs/garmin/bin/python -B garmin_local.py --dry-run`。核對 Hermes Python、飲食 API 和 LaunchAgent 的絕對路徑。
 2. 在 Gateway 停止時，檢查 `$R/.hermes` 中三個 profile 的設定、Skills、記憶、SQLite、腳本、排程與用量。先備份新機既有狀態，勿將舊 WAL/SHM 混入還原的 SQLite。校正路徑、帳號、模型。重新設定 Anthropic、Codex、Portal、Mobile 及其他授權。已還原的狀態和 plist 可能含私人資料，不要公開。已過期的一次性工作、補跑與私人提醒先逐一核對。
 3. 重新授權兩個 Tailscale 節點。核對 Caddy Host、允許來源、登入回呼及三個網站端口。檢查 `$R/Library/LaunchAgents` 設定，先 `plutil -lint`；Hermes 自身服務以新機安裝版本為準。確認原卷存在後在正式 `stage` 目錄 `docker compose up -d --wait`。再逐項安裝、載入已審核的 LaunchAgent，勿載入重複標籤。先驗證回環、私網 TLS、匿名拒絕、登入、唯讀查詢及備份，再開啟排程。不要讓新舊兩機同時寫入。
 
@@ -61,3 +61,16 @@ python3 ops/vault.py copy "backups/$STAMP" "/Volumes/外接硬碟名稱"
 ```
 
 請另備份解密私鑰，定期從第二顆磁碟實做還原。外接副本不跟著主機自動輪替。下載公開程式時，先核對可信任的 commit，避免用不明復原腳本處理私鑰。
+
+## 執行環境與發布
+
+專用環境位於 `~/.local/share/webmaster/envs/`，基底為 pyenv CPython 3.12.9，不可移除基底。Garmin：psycopg 與 psycopg-binary 3.3.10、typing-extensions 4.16.0；FSRS：fsrs-rs-python 0.9.3；ai-usage：只用標準函式庫。執行時不透過 uv，環境不隨備份搬機。先安裝 pyenv 3.12.9、uv，再執行 `bash ~/.local/share/webmaster/ops/setup-envs.sh`，新環境要能下載 wheel。可指定 `UV_BIN`；檢查失敗時先停止相關服務並將有問題的環境另存，再重建，不要直接覆蓋。
+
+### 手動發布與回復
+
+工作目錄 `cd ~/.local/share/webmaster`；兩個 repo 在 `~/Desktop/webmaster/` 下並列，先各自 `npm ci`。部署工具來自 Fit Log `automation/recovery/`：`build.sh` 放到 `stage/`，`release.py`、`setup-envs.sh`、`backup.sh`、`vault.py` 放到 `ops/`。兩個 Caddy 共用唯讀掛載 `./web:/srv:ro`，各自 root 限 `/srv/daily-vocab`、`/srv/fit-log`，不得掛載整個 stage。舊版單站掛載需同步調整 Compose、Caddy，驗證後只重建兩個 web 容器。
+
+- `bash stage/build.sh check`：先檢查現行服務，再跑測試、Fit Log 型別檢查、獨立建置，驗證檔案、同源設定與雲端引用，不切換。
+- `bash stage/build.sh publish`：重做檢查，保留舊版 Fit Log 雜湊資產，更新 Daily Vocab 快取版號，每站各自以 macOS 目錄交換切換，並非兩站單一交易。驗證 HTTP 內容及 Auth，檢查拋錯會交換回去。斷電或強制中止需人工核對兩個 `release.txt`，初版可能沒有這個檔案。
+- `bash stage/build.sh status`：列出 `stage/rollback/` 交換槽；`bash stage/build.sh rollback "$ID"` 使用輸出的完整槽號，交換**兩站**前端，重複同一指令可再切回。需現行檔案與服務仍可通過檢查；若已損毀，先依還原流程隔離修復。不回滾資料庫、API 或排程。網站資料卷與回滾目錄必須在同一檔案系統，槽不自動清除，注意空間。
+- 發布與備份共用鎖，勿同時跑來源匯出。正式發布後核對私網 HTTPS、匿名存取拒絕、登入和主要功能，再手動更新來源快照及備份。

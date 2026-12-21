@@ -10,7 +10,7 @@
 | 部署 | 狀態 | 內容 |
 |---|---|---|
 | 本機（Mac） | **目前正式使用**，2026-12-19 起 | Docker Compose 執行 Caddy、GoTrue、PostgREST、PostgreSQL 17，網站只綁 `127.0.0.1:8082`；手機與平板經 Tailscale 私人 HTTPS 連線。另有本機飲食 API（`127.0.0.1:18762`）、Garmin 同步與月報排程（Hermes webmaster） |
-| GitHub Pages＋Supabase 雲端 | 遷移前的部署，尚未確認下線 | https://jeff082chen.github.io/fit-log/ 。推送到 `main` 仍會由 GitHub Actions 自動建置並部署這個版本 |
+| GitHub Pages＋Supabase 雲端 | 舊環境，不再作為發布目標 | 停用 Pages 需在 GitHub Settings 另行確認；不會移除雲端資料庫。禁止兩邊同時寫入 |
 
 - 兩套資料庫是各自獨立的副本，不會同步。不要兩邊同時寫入；排程只能連本機。
 - **推送 `main` 不會更新本機網站。** 本機版要另外建置發布（連線位址改成同源）：日常發布用 Mac 私有目錄裡的 `build.sh`，換機重建用 [`automation/recovery/rebuild.sh`](automation/recovery/rebuild.sh)。先放新的雜湊資產，再換 `index.html` 與 service worker，保留舊資產給尚未更新的裝置。
@@ -61,3 +61,7 @@ npm run build
 
 資料庫結構在 `supabase/schema.sql`；v1 → v2 遷移、資料庫變更紀錄與本機測試方式見規格書第 8 節。
 `src/data/supabase.ts` 裡的 Supabase URL 與 publishable key 是設計給前端公開使用的，資料由登入與 RLS 保護。
+
+### 私人網站手動發布
+
+在 Mac 執行 `cd ~/.local/share/webmaster`；`bash stage/build.sh check` 僅建置與驗證，`bash stage/build.sh publish` 驗證後切換，`bash stage/build.sh status` 查看回滾槽。失敗處理及還原見 Fit Log `automation/recovery/README.md`。不隨 Git 推送自動發布。

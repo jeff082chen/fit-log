@@ -3,6 +3,9 @@ set -euo pipefail
 umask 077
 export PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin TZ=Asia/Taipei
 cd "$HOME/.local/share/webmaster"
+# Hold the same advisory lock as release.py for the whole backup.
+exec 9>>stage/.release.lock
+/usr/bin/python3 -c 'import fcntl; fcntl.flock(9,fcntl.LOCK_EX)'
 key=$PWD/ops/backup.key
 pub=$(age-keygen -y "$key")
 when=$(date +%Y%m%d-%H%M%S)
@@ -22,7 +25,9 @@ for app in vocab fit; do
   age -d -i "$key" "$work/$app.dump.age" | docker exec -i "$db" pg_restore --file=/dev/null
   age -d -i "$key" "$work/$app.roles.age" | grep 'CREATE ROLE authenticated;' >/dev/null
 done
-COPYFILE_DISABLE=1 tar -cf - stage/.env stage/compose.yaml stage/*.Caddyfile stage/build.sh stage/web | age -r "$pub" -o "$work/sites.tar.age"
+sites=(stage/.env stage/compose.yaml stage/*.Caddyfile stage/build.sh stage/web)
+if [[ -d stage/rollback ]]; then sites+=(stage/rollback); fi
+COPYFILE_DISABLE=1 tar -cf - "${sites[@]}" | age -r "$pub" -o "$work/sites.tar.age"
 age -d -i "$key" "$work/sites.tar.age" | tar -tf - >/dev/null
 "/Applications/Hermes Agent.app/Contents/Resources/agent-payload/venv/bin/python3" ops/vault.py pack "$work/runtime.tar"
 age -r "$pub" -o "$work/runtime.tar.age" "$work/runtime.tar"
