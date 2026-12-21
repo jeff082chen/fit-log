@@ -2,9 +2,21 @@
 
 個人重訓、身體組成與飲食紀錄。手機優先，可加到主畫面當 App 使用，沒有網路也能記錄。
 
-- 網址：https://jeff082chen.github.io/fit-log/
-- 前端：Vite＋React＋TypeScript，部署在 GitHub Pages（推送到 `main` 自動部署）
-- 資料庫：Supabase（Postgres＋登入＋資料列權限，每個帳號只能讀寫自己的資料）
+- 前端：Vite＋React＋TypeScript
+- 資料庫：Supabase 架構（Postgres＋登入＋資料列權限，每個帳號只能讀寫自己的資料）
+
+## 部署
+
+| 部署 | 狀態 | 內容 |
+|---|---|---|
+| 本機（Mac） | **目前正式使用**，2026-12-19 起 | Docker Compose 執行 Caddy、GoTrue、PostgREST、PostgreSQL 17，網站只綁 `127.0.0.1:8082`；手機與平板經 Tailscale 私人 HTTPS 連線。另有本機飲食 API（`127.0.0.1:18762`）、Garmin 同步與月報排程（Hermes webmaster） |
+| GitHub Pages＋Supabase 雲端 | 遷移前的部署，尚未確認下線 | https://jeff082chen.github.io/fit-log/ 。推送到 `main` 仍會由 GitHub Actions 自動建置並部署這個版本 |
+
+- 兩套資料庫是各自獨立的副本，不會同步。不要兩邊同時寫入；排程只能連本機。
+- **推送 `main` 不會更新本機網站。** 本機版要另外建置發布（連線位址改成同源）：日常發布用 Mac 私有目錄裡的 `build.sh`，換機重建用 [`automation/recovery/rebuild.sh`](automation/recovery/rebuild.sh)。先放新的雜湊資產，再換 `index.html` 與 service worker，保留舊資產給尚未更新的裝置。
+- 排程、飲食 API 與 MCP 的手動部署：[`automation/README.md`](automation/README.md)。
+- 加密備份、換機重建與資料庫還原（Daily Vocab 共用）：[`automation/recovery/README.md`](automation/recovery/README.md)。
+- Docker Compose、Caddy 設定、`.env`、LaunchAgent 等私人設定**不在 repo 裡**，只存在 Mac 的私有目錄與每日加密備份中；只有 GitHub 無法重建本機部署。
 
 ## 文件
 
