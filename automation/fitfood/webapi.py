@@ -75,6 +75,24 @@ def validate(row):
         dt.time.fromisoformat(row["time"])
 
 
+def scaled(old, changes, ratio):
+    # The model identifies the portion; never re-estimate known values for a uniform portion.
+    require(type(ratio) in (int, float) and 0 <= ratio <= 40 and ratio != 1)
+    require(changes.get("amount") and changes["amount"] != old.get("amount"))
+    result = dict(changes)
+    for k in food.nums:
+        if old.get(k) is not None:
+            result[k] = round(old[k] * ratio, 2)
+    extra = {**(old.get("extra") or {}), **changes.get("extra", {})}
+    for k, v in (old.get("extra") or {}).items():
+        if type(v) in (int, float) and k.endswith(("_g", "_mg", "_mcg", "_ug", "_µg")):
+            extra[k] = round(v * ratio, 2)
+    if extra:
+        result["extra"] = extra
+    validate(result)
+    return result
+
+
 def process(ask, plan, key, target=None):
     prune()
     action = plan["action"]
@@ -83,6 +101,10 @@ def process(ask, plan, key, target=None):
     if action == "answer":
         return dict(action="answer", message=msg)
     require(ask["mode"] != "query", "這是唯讀查詢，未寫入")
+    if ask["mode"] == "adjust":
+        require(
+            action in ("edit", "batch_edit"), "更正模式不會新增或刪除，請核對日期與品項"
+        )
     day = plan["day"]
     daycheck(day)
     rows = plan.get("rows") or []
@@ -90,6 +112,43 @@ def process(ask, plan, key, target=None):
     for row in rows:
         validate(row)
     current = read(day)
+    if action == "batch_edit":
+        require(
+            ask["mode"] in ("log", "adjust") and not ask.get("record_id") and not rows
+        )
+        require(
+            ask.get("batch_preview") is True or ask["mode"] == "adjust",
+            "請更新頁面後再預覽多筆更正",
+        )
+        require(day == ask["day"] and not plan.get("record_id"), "請選擇要更正的日期")
+        edits = plan.get("edits")
+        require(isinstance(edits, list) and 2 <= len(edits) <= 40)
+        require(isinstance(target, list) and len(target) == len(edits))
+        originals, patches, preview = [], [], []
+        for e, seen in zip(edits, target):
+            require(
+                isinstance(e, dict) and set(e) - {"ratio"} == {"record_id", "changes"}
+            )
+            old = find(current, e["record_id"])
+            require(
+                old == seen and old not in originals, "原紀錄重複或已變動，請重新核對"
+            )
+            require(
+                not ask.get("meal") or old.get("meal") == ask["meal"],
+                "餐別不符，請重新核對",
+            )
+            patch = e["changes"]
+            validate(patch)
+            if "ratio" in e:
+                patch = scaled(old, patch, e["ratio"])
+            after = {**old, **patch}
+            require(after != old, "請只列出有變更的品項")
+            originals.append(old)
+            patches.append(patch)
+            preview.append(dict(before=old, after=after))
+        token = secrets.token_urlsafe(32)
+        pending[token] = (time.monotonic() + 600, originals, patches)
+        return dict(action=action, day=day, message=msg, token=token, edits=preview)
     if action == "add":
         require(
             ask["mode"] == "log" and not target and not ask.get("record_id") and rows
@@ -123,8 +182,15 @@ def process(ask, plan, key, target=None):
         return dict(action="saved", message=msg, day=day, rows=saved)
     require(action in ("edit", "delete") and len(rows) == int(action == "edit"))
     old = find(current, plan["record_id"])
+    if ask["mode"] == "adjust":
+        require(
+            day == ask["day"]
+            and (not ask.get("meal") or old.get("meal") == ask["meal"])
+        )
     if target or ask.get("record_id"):
         require(target == old, "指定紀錄已變更或不符，請重新查詢")
+    if action == "edit" and "ratio" in plan:
+        rows = [scaled(old, rows[0], plan["ratio"])]
     after = {**old, **rows[0]} if rows else None
     require(after != old, "內容沒有變更")
     token = secrets.token_urlsafe(32)
@@ -151,6 +217,21 @@ def confirm(token):
     prune()
     require(token in pending, "確認已失效，請重新查詢")
     _, old, rows = pending.pop(token)
+    if isinstance(old, list):
+        day = old[0]["date"]
+        ids = food.edit_many(day, old, rows)
+        require(
+            set(ids) == {r["id"] for r in old}, "原紀錄已變動，整批未套用，請重新同步"
+        )
+        fresh = read(day)
+        saved = [find(fresh, r["id"]) for r in old]
+        require(
+            all(matches(r, patch) for r, patch in zip(saved, rows)),
+            "請同步核對結果，不要重送",
+        )
+        return dict(
+            action="saved", message=f"已修改 {len(rows)} 筆", day=day, rows=saved
+        )
     day = old["date"]
     rid = old["id"]
     action = "edit" if rows else "delete"
@@ -254,7 +335,7 @@ def owner(auth):
 
 def ask(data, key):
     mode = data["mode"]
-    require(mode in ("log", "manage", "query"))
+    require(mode in ("log", "manage", "query", "adjust"))
     day = data["day"]
     daycheck(day)
     meal = data.get("meal")
@@ -283,7 +364,11 @@ def ask(data, key):
         images=[clean(s) for s in images],
     )
     result = worker(request)
+    request["batch_preview"] = data.get("batch_preview") is True
     plan = result["plan"]
+    if plan["action"] == "batch_edit":
+        require(not target)
+        target = result.get("originals")
     if plan["action"] in ("edit", "delete") and not target:
         target = result.get("original")
         require(target, "尚未查到原始紀錄，請選取要修改的品項")

@@ -165,6 +165,8 @@ def run(data, profile):
         .strip()
     )
     plan = json.loads(raw)
+    if plan.get("action") == "batch_edit":
+        return {"plan": plan, "originals": [reads.get(e["record_id"]) for e in plan["edits"]]}
     return {"plan": plan, "original": reads.get(plan.get("record_id"))}
 
 

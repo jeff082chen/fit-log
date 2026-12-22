@@ -8,6 +8,40 @@ def run(sql):
     if p.returncode:raise RuntimeError('資料庫未確認成功；先按日期重新查詢，勿直接重送')
     return p.stdout.strip()
 def dateval(x):return dt.date.fromisoformat(x)
+def edit_many(day, originals, changes):
+    """Website only. Lock in ID order and apply every patch or none."""
+    day = dateval(day).isoformat()
+    ids = [r['id'] for r in originals]
+    if not 2 <= len(ids) == len(changes) <= 40 or len(set(ids)) != len(ids):
+        raise ValueError('請核對筆數與編號')
+    if not all(c and set(c) <= fields for c in changes):
+        raise ValueError('欄位不符')
+    pairs = [dict(id=r['id'], prior=r, patch=c) for r, c in zip(originals, changes)]
+    data = json.dumps(pairs, ensure_ascii=False, allow_nan=False).encode()
+    if len(data) > 500000:
+        raise ValueError('資料過長')
+    cols = sorted(set().union(*changes))
+    assignments = ','.join(f'{k}=(jsonb_populate_record(a,p.patch)).{k}' for k in cols)
+    # The count gate rejects missing or changed rows. The final assertion also
+    # rolls back if a trigger suppresses just part of the UPDATE.
+    result = run(f"""BEGIN;
+        WITH p AS MATERIALIZED (
+            SELECT * FROM jsonb_to_recordset(convert_from(decode('{data.hex()}','hex'),'UTF8')::jsonb)
+            AS x(id bigint, prior jsonb, patch jsonb)
+        ), locked AS MATERIALIZED (
+            SELECT a.id FROM public.food_logs a JOIN p USING(id)
+            WHERE a.date='{day}' AND (to_jsonb(a)-'user_id'-'client_id'-'created_at'-'updated_at')=p.prior
+            ORDER BY a.id FOR UPDATE OF a
+        ), changed AS (
+            UPDATE public.food_logs a SET {assignments} FROM p
+            WHERE a.id=p.id AND a.date='{day}' AND (SELECT count(*) FROM locked)={len(ids)}
+            RETURNING a.id
+        )
+        SELECT coalesce(json_agg(id),'[]'), 1 / ((count(*) IN (0,{len(ids)}))::int) FROM changed;
+        COMMIT""")
+    return json.loads(result.split('|')[0])
+
+
 def request(action,day='',end='',rows=None,record_id=0,test=False,*,request_key=None,expected=None):
     today=dt.datetime.now(zoneinfo.ZoneInfo('Asia/Taipei')).date()
     d=dateval(day) if day else today

@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStatus, useStore } from '../app/data'
 import { supabase, SUPABASE_URL } from '../data/supabase'
-import { available, changes } from '../domain/assistant'
+import { available, changes, calorieDelta } from '../domain/assistant'
 import { MEALS, NUTRIENTS, type FoodLog } from '../domain/nutrition'
 import { Sheet, toast } from '../ui/kit'
 import './MealAssistant.css'
 
 type Result = {
-  action: 'answer' | 'saved' | 'edit' | 'delete'
+  action: 'answer' | 'saved' | 'edit' | 'delete' | 'batch_edit'
   message: string
   day?: string
   token?: string
+  edits?: { before: FoodLog; after: FoodLog }[]
   before?: FoodLog
   after?: FoodLog
   rows?: FoodLog[]
@@ -34,6 +35,28 @@ function value(x: unknown) {
           .map(([k, v]) => `${k}：${v}`)
           .join('、') || '—'
       : String(x)
+}
+function FoodDiff({ before, after }: { before: FoodLog; after?: FoodLog }) {
+  return (
+    <section>
+      <div className="ma-note">
+        #{before.id} · {before.meal} · {before.item} · {before.amount} · {before.kcal} kcal
+      </div>
+      {after && changes(before, after).map((k) => (
+        <div className="ma-change" key={k}>
+          <small>{labels[k] || k}</small>
+          {k === 'note' || k === 'extra' ? (
+            <details>
+              <summary>查看差異</summary>
+              {value(before[k])} → <b>{value(after[k])}</b>
+            </details>
+          ) : (
+            <span>{value(before[k])} → <b>{value(after[k])}</b></span>
+          )}
+        </div>
+      ))}
+    </section>
+  )
 }
 async function call(path: string, payload?: object) {
   if (new URL(SUPABASE_URL).origin !== location.origin || !navigator.onLine) throw Error('無法連線')
@@ -145,7 +168,7 @@ export function useMealAssistant(date: string) {
       setLoading(false)
     }
   }
-  const send = async (mode: 'query' | 'log' | 'manage' | 'confirm') => {
+  const send = async (mode: 'query' | 'log' | 'manage' | 'adjust' | 'confirm') => {
     if (sending.current || loading) return
     sending.current = true
     setBusy(true)
@@ -157,7 +180,7 @@ export function useMealAssistant(date: string) {
       const data: Result =
         mode === 'confirm'
           ? await call('confirm', { key, token: result?.token })
-          : await call('ask', { key, mode, day, meal: meal || null, record_id: target?.id ?? null, text, images })
+          : await call('ask', { key, mode, batch_preview: true, day, meal: meal || null, record_id: target?.id ?? null, text, images })
       setResult(data)
       setImages([])
       setText('')
@@ -209,7 +232,7 @@ export function useMealAssistant(date: string) {
                   <strong>
                     {result.day}{' '}
                     {
-                      { answer: '查詢結果', saved: '已更新紀錄', delete: '確認刪除這筆紀錄？', edit: '確認以下修改？' }[
+                      { answer: '查詢結果', saved: '已更新紀錄', delete: '確認刪除這筆紀錄？', edit: '確認以下修改？', batch_edit: '請核對整批修改' }[
                         result.action
                       ]
                     }
@@ -220,35 +243,21 @@ export function useMealAssistant(date: string) {
                       {r.item} · {r.amount} · {r.kcal} kcal
                     </div>
                   ))}
-                  {result.before && (
-                    <div className="ma-note">
-                      {result.before.meal} · {result.before.item} · {result.before.amount} · {result.before.kcal} kcal
-                    </div>
+                  {result.before && <FoodDiff before={result.before} after={result.after} />}
+                  {result.edits && (
+                    <>
+                      <strong>共 {result.edits.length} 筆 · 熱量變化 {calorieDelta(result.edits).toLocaleString('zh-TW', { signDisplay: 'exceptZero' })} kcal</strong>
+                      {result.edits.map((pair) => <FoodDiff key={pair.before.id} {...pair} />)}
+                      <small>請核對每一筆。10 分鐘內確認才會一起更新；任一筆已變動就全部取消。</small>
+                    </>
                   )}
-                  {result.before &&
-                    result.after &&
-                    changes(result.before, result.after).map((k) => (
-                      <div className="ma-change" key={k}>
-                        <small>{labels[k] || k}</small>
-                        {k === 'note' || k === 'extra' ? (
-                          <details>
-                            <summary>查看差異</summary>
-                            {value(result.before![k])} → <b>{value(result.after![k])}</b>
-                          </details>
-                        ) : (
-                          <span>
-                            {value(result.before![k])} → <b>{value(result.after![k])}</b>
-                          </span>
-                        )}
-                      </div>
-                    ))}
                   {result.token && (
                     <button
                       className={result.action === 'delete' ? 'ma-delete' : 'primary'}
                       disabled={!show || !!status.pending}
                       onClick={() => void send('confirm')}
                     >
-                      {result.action === 'delete' ? '確認刪除' : '確認修改'}
+                      {result.action === 'delete' ? '確認刪除' : result.edits ? '確認全部修改' : '確認修改'}
                     </button>
                   )}
                   <button className="ghost" onClick={() => reset()}>
@@ -279,7 +288,7 @@ export function useMealAssistant(date: string) {
                     maxLength={3000}
                     rows={4}
                     value={text}
-                    placeholder={target ? '例如：飯只吃了一半，請調整份量' : '描述這一餐，或問「上週平均每天吃了多少蛋白質？」'}
+                    placeholder={target ? '例如：飯只吃了一半，請調整份量' : '描述餐點，或拍剩食、輸入「午餐飯剩一半，醬剩三成」後選剩食或更正'}
                     onChange={(e) => setText(e.target.value)}
                     onPaste={(e) => {
                       const files = Array.from(e.clipboardData.files)
@@ -340,6 +349,11 @@ export function useMealAssistant(date: string) {
                   <button className="primary" disabled={disabled} onClick={() => void send(target ? 'manage' : 'log')}>
                     {target ? '預覽變更' : '記錄或調整'}
                   </button>
+                  {!target && (
+                    <button className="ghost" disabled={disabled} onClick={() => void send('adjust')}>
+                      剩食或更正 · 只預覽，不新增
+                    </button>
+                  )}
                   <button className="ghost" disabled={disabled} onClick={() => void send('query')}>
                     只查詢或估算，不入帳
                   </button>

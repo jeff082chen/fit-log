@@ -31,7 +31,7 @@
 | [Garmin 每日三次同步](.claude/schedules/fit-log-garmin.md) | Python | 每日活動、睡眠與 HRV 匯入[私有資料表](supabase/garmin.sql)，供健康頁與月報分析 |
 | [月報排程](.claude/schedules/fit-log-monthly-report.md) | AI 助理 | 每月 1 日自動產生上個完整曆月的月報（時間見 [jobs.json](automation/jobs.json)），備份遮蔽個人識別碼 |
 
-[操作指示](.claude/fit-log-instructions.txt)、skill 與排程以本 repo 為正本，環境選擇與手動套用方式見 [.claude/README.md](.claude/README.md)。餐點可在對話中記錄，也能從飲食頁複製辨識指示。AI 助理直接寫入並回讀驗證，只有確認新增失敗的品項才需要回貼 JSON。
+[操作指示](.claude/fit-log-instructions.txt)、skill 與排程以本 repo 為正本，環境選擇與手動套用方式見 [.claude/README.md](.claude/README.md)。網站飲食助理可拍攝剩食、預覽同日多筆差異並一次確認更正，見[飲食操作說明](docs/USER_GUIDE.md#6-飲食)。餐點可在對話中記錄，也能從飲食頁複製辨識指示。AI 助理直接寫入並回讀驗證，只有確認新增失敗的品項才需要回貼 JSON。
 
 ## 功能
 

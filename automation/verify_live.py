@@ -26,7 +26,8 @@ for j in config['jobs']:
     if target:same(j['script'],home/'scripts'/target)
     print(key,x['id'],x.get('next_run_at'))
 if 'nutrition' in config:
-    same('automation/fitfood/webworker.py',store/'fit-api/webworker.py')
+    for name in ['food.py','tfda.py','webapi.py','webworker.py','web-rules.md']:
+        check('fit-api/'+name,(store/'fit-api'/name).is_file() and (store/'fit-api'/name).read_bytes()==(root/'automation/fitfood'/name).read_bytes())
     check('nutrition skill',render('nutrition','local')==(base/'nutrition/skills/fit-log-food/SKILL.md').read_text())
     for name in ['food.py','tfda.py','test_food.py','test_tfda.py']:same('automation/fitfood/'+name,store/'food'/name)
     for name in ['garmin.py','garmin_local.py']:same('automation/garmin/'+name,store/'garmin-runtime'/name)
