@@ -48,9 +48,12 @@ def run(data, profile):
     from tools.registry import registry
     import run_agent
 
-    reads = {}
+    selected = data.get("targets") or []
+    reads = {row["id"]: row for row in selected}
 
     def ledger(args, **kw):
+        if selected:
+            return json.dumps({"logs": selected, "scope": "僅勾選項目，非全日"}, ensure_ascii=False)
         try:
             result = food.request("read", args["day"], args.get("end") or "")
             reads.update({r["id"]: r for r in result["logs"]})

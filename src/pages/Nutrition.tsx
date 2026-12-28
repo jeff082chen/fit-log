@@ -164,6 +164,9 @@ export default function Nutrition() {
         <section className="card" key={g.label}>
           <div className="row between">
             <h3>{g.label}</h3>
+            {assistant.pickMeal && (
+              <button className="link-btn" onClick={() => assistant.pickMeal?.(g.items)}>勾選調整</button>
+            )}
             <span className="muted small">{r0(g.kcal)} kcal</span>
           </div>
           {g.items.map((f) => (

@@ -179,7 +179,14 @@ def process(ask, plan, key, target=None):
             all(matches(x, y) for x, y in zip(saved, rows)),
             "入帳結果需要確認，請先同步，不要重送",
         )
-        return dict(action="saved", message=msg, day=day, rows=saved)
+        # The model wrote its explanation before the INSERT. Only the verified
+        # ledger may report the outcome; retain estimates on each saved row.
+        return dict(
+            action="saved",
+            message=f"已新增 {len(saved)} 筆，已回讀核對。",
+            day=day,
+            rows=saved,
+        )
     require(action in ("edit", "delete") and len(rows) == int(action == "edit"))
     old = find(current, plan["record_id"])
     if ask["mode"] == "adjust":
@@ -316,7 +323,7 @@ def ready():
         ):
             raise RuntimeError("profile")
         health_until = time.monotonic() + 90
-    return {"version": 1, "available": True}
+    return {"version": 1, "available": True, "selection": True}
 
 
 def owner(auth):
@@ -353,7 +360,19 @@ def ask(data, key):
     if rid is not None:
         require(mode in ("manage", "query"))
         target = find(read(day), rid)
+    targets = []
+    if "record_ids" in data:
+        ids = data["record_ids"]
+        require(rid is None and mode in ("query", "adjust"), "勾選後只能查詢或預覽更正")
+        require(isinstance(ids, list) and 1 <= len(ids) <= 40, "一次請勾選 1–40 筆")
+        require(
+            all(type(i) is int and i > 0 for i in ids) and len(set(ids)) == len(ids)
+        )
+        ledger = read(day)
+        targets = [find(ledger, i) for i in ids]
+        require(not meal or all(x.get("meal") == meal for x in targets), "請核對餐別")
     request = dict(
+        targets=targets,
         mode=mode,
         day=day,
         meal=meal,
@@ -366,6 +385,20 @@ def ask(data, key):
     result = worker(request)
     request["batch_preview"] = data.get("batch_preview") is True
     plan = result["plan"]
+    # Resolve the model's proposal against the original server-side selection,
+    # never against client-supplied food values or worker-supplied history.
+    if targets:
+        action = plan["action"]
+        require(action in ("answer", "edit", "batch_edit"))
+        if action != "answer":
+            require(mode == "adjust" and plan["day"] == day)
+            if action == "batch_edit":
+                edits = plan.get("edits")
+                require(isinstance(edits, list) and 2 <= len(edits) <= len(targets))
+                target = [find(targets, e["record_id"]) for e in edits]
+            else:
+                target = find(targets, plan["record_id"])
+        return process(request, plan, key, target)
     if plan["action"] == "batch_edit":
         require(not target)
         target = result.get("originals")

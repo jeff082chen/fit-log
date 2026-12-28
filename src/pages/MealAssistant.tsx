@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { useStatus, useStore } from '../app/data'
+import { useDB, useStatus, useStore } from '../app/data'
 import { supabase, SUPABASE_URL } from '../data/supabase'
-import { available, changes, calorieDelta } from '../domain/assistant'
-import { MEALS, NUTRIENTS, type FoodLog } from '../domain/nutrition'
+import { available, changes, calorieDelta, MAX_SELECTION, toggleGroup } from '../domain/assistant'
+import { groupMeals, MEALS, NUTRIENTS, type FoodLog } from '../domain/nutrition'
 import { Sheet, toast } from '../ui/kit'
 import './MealAssistant.css'
 
@@ -112,6 +112,19 @@ export function useMealAssistant(date: string) {
     [images, setImages] = useState<string[]>([])
   const [result, setResult] = useState<Result>(),
     [error, setError] = useState('')
+  const { foods } = useDB()
+  const [selectable, setSelectable] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [ids, setIds] = useState<number[]>([])
+  const eligible = foods.filter((f) => f.date === day && (!meal || meal === f.meal) && typeof f.id === 'number')
+  const groups = groupMeals(eligible)
+  const selected = eligible.filter((f) => ids.includes(Number(f.id)))
+  const stale = ids.length > 0 && (selected.length !== ids.length || !selectable)
+  const toggle = (group: number[]) => {
+    const next = toggleGroup(ids, group)
+    if (!next) return toast(`一次最多勾選 ${MAX_SELECTION} 筆，請分批選取`)
+    setIds(next)
+  }
   const sending = useRef(false)
   const gallery = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null)
@@ -122,7 +135,9 @@ export function useMealAssistant(date: string) {
       const n = ++seq
       let ok = false
       try {
-        ok = available(await call('capabilities'))
+        const cap = await call('capabilities')
+        ok = available(cap)
+        if (alive && seq === n) setSelectable(ok && cap.selection === true)
       } catch {}
       if (alive && seq === n) setOnline(ok)
     }
@@ -141,6 +156,8 @@ export function useMealAssistant(date: string) {
     }
   }, [])
   const reset = (f?: FoodLog) => {
+    setIds([])
+    setPicking(false)
     setTarget(f)
     setDay(f?.date ?? date)
     setMeal('')
@@ -169,7 +186,7 @@ export function useMealAssistant(date: string) {
     }
   }
   const send = async (mode: 'query' | 'log' | 'manage' | 'adjust' | 'confirm') => {
-    if (sending.current || loading) return
+    if (sending.current || loading || (mode !== 'confirm' && stale)) return
     sending.current = true
     setBusy(true)
     setError('')
@@ -180,14 +197,18 @@ export function useMealAssistant(date: string) {
       const data: Result =
         mode === 'confirm'
           ? await call('confirm', { key, token: result?.token })
-          : await call('ask', { key, mode, batch_preview: true, day, meal: meal || null, record_id: target?.id ?? null, text, images })
+          : await call('ask', { key, mode, batch_preview: true, day, meal: meal || null, record_id: target?.id ?? null, record_ids: ids.length ? ids : undefined, text, images })
       setResult(data)
+      if (data.action === 'saved') {
+        setIds([])
+        setPicking(false)
+      }
       setImages([])
       setText('')
       if (data.action === 'saved') {
-        await store.sync()
-        if (store.status.offline || store.status.pending) setError('伺服器已完成，畫面待同步，請勿重送')
-        toast('飲食紀錄已更新')
+        try { await store.sync() } catch { setError('伺服器已完成，畫面待同步，請勿重送'); return }
+        if (store.status.offline || store.status.pending || store.status.error) setError('伺服器已完成，畫面待同步，請勿重送')
+        else toast('飲食紀錄已更新')
       }
     } catch (e) {
       setError(e instanceof Error && e.name === 'Error' ? e.message : '連線中斷，請先同步核對紀錄，不要直接重送')
@@ -197,17 +218,27 @@ export function useMealAssistant(date: string) {
       sending.current = false
     }
   }
-  const disabled = loading || busy || !day || (!images.length && !text.trim()) || !online || !!status.pending
+  const disabled = stale || loading || busy || !day || (!images.length && !text.trim()) || !online || !!status.pending
   const show = online && !status.offline
   return {
-    edit: show && !busy && !loading && !result?.token ? (f: FoodLog) => reset(f) : undefined,
+    pickMeal: show && selectable && !busy && !loading && !result?.token && !text && !images.length && !ids.length
+      ? (items: FoodLog[]) => {
+          const ready = items.flatMap((r) => typeof r.id === 'number' ? [r.id] : [])
+          if (ready.length !== items.length || status.pending) return toast('請先同步紀錄')
+          reset()
+          setMeal(items[0]?.meal ?? '')
+          setPicking(true)
+          if (ready.length <= MAX_SELECTION) setIds(ready)
+          else toast('這餐超過 40 筆，請分批勾選')
+        } : undefined,
+    edit: show && !busy && !loading && !result?.token && !ids.length ? (f: FoodLog) => reset(f) : undefined,
     panel: (
       <>
         {(show || busy || result || error) && (
           <button
             className="meal-agent-entry"
             onClick={() => {
-              if (busy || result || error || text || images.length || target) setOpen(true)
+              if (busy || result || error || text || images.length || target || ids.length || picking) setOpen(true)
               else reset()
             }}
           >
@@ -240,7 +271,8 @@ export function useMealAssistant(date: string) {
                   <div className="ma-answer">{result.message}</div>
                   {result.rows?.map((r) => (
                     <div className="ma-note" key={r.id}>
-                      {r.item} · {r.amount} · {r.kcal} kcal
+                      #{r.id} · {r.item} · {r.amount} · {r.kcal} kcal
+                      {r.note && <details><summary>查看備註</summary>{r.note}</details>}
                     </div>
                   ))}
                   {result.before && <FoodDiff before={result.before} after={result.after} />}
@@ -260,6 +292,12 @@ export function useMealAssistant(date: string) {
                       {result.action === 'delete' ? '確認刪除' : result.edits ? '確認全部修改' : '確認修改'}
                     </button>
                   )}
+                  {result.action === 'answer' && ids.length > 0 && (
+                    <button className="ghost" onClick={() => { setResult(undefined); setError('') }}>保留勾選，重新輸入</button>
+                  )}
+                  {result.token && ids.length > 0 && (
+                    <button className="ghost" onClick={() => { setResult(undefined); setError(''); setPicking(true) }}>返回勾選，重新預覽</button>
+                  )}
                   <button className="ghost" onClick={() => reset()}>
                     {result.token ? '取消變更' : '新訊息'}
                   </button>
@@ -270,11 +308,11 @@ export function useMealAssistant(date: string) {
                     <div className="ma-grid">
                       <label>
                         日期
-                        <input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+                        <input type="date" value={day} onChange={(e) => { setDay(e.target.value); setIds([]) }} />
                       </label>
                       <label>
                         餐別
-                        <select value={meal} onChange={(e) => setMeal(e.target.value)}>
+                        <select value={meal} onChange={(e) => { setMeal(e.target.value); setIds([]) }}>
                           <option value="">自動判斷</option>
                           {MEALS.map((m) => (
                             <option key={m}>{m}</option>
@@ -283,12 +321,48 @@ export function useMealAssistant(date: string) {
                       </label>
                     </div>
                   )}
+                  {!target && selectable && groups.length > 0 && (
+                    <details className="ma-pick" open={picking} onToggle={(e) => setPicking(e.currentTarget.open)}>
+                      <summary>勾選已有紀錄 · {ids.length ? `已選 ${ids.length} 筆` : '選取要改的品項'}</summary>
+                      <div className="ma-options">
+                        {groups.map(({ label, items }) => {
+                          const group = items.map((r) => Number(r.id))
+                          const checked = group.every((id) => ids.includes(id))
+                          return (
+                            <div key={label}>
+                              <div className="row between">
+                                <strong>{label}</strong>
+                                <button className="link-btn" onClick={() => toggle(group)}>
+                                  {checked ? '取消全選' : '全選這餐'}
+                                </button>
+                              </div>
+                              {items.map((r) => (
+                                <label key={r.id}>
+                                  <input type="checkbox" checked={ids.includes(Number(r.id))} onChange={() => toggle([Number(r.id)])} />
+                                  <span>{r.item} <small>{r.amount} · {r.time?.slice(0, 5) || `#${r.id}`}</small></span>
+                                  <small>{r.kcal} kcal</small>
+                                </label>
+                              ))}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </details>
+                  )}
+                  {ids.length > 0 && (
+                    <div className="ma-note">
+                      <div className="row between"><strong>只處理勾選的 {ids.length} 筆</strong>
+                        <button className="link-btn" onClick={() => setIds([])}>清除勾選</button>
+                      </div>
+                      {stale ? '紀錄已變動，請清除後重選。' : selected.map((r) => r.item).join('、')}
+                    </div>
+                  )}
                   <textarea
                     aria-label="飲食訊息"
                     maxLength={3000}
                     rows={4}
                     value={text}
-                    placeholder={target ? '例如：飯只吃了一半，請調整份量' : '描述餐點，或拍剩食、輸入「午餐飯剩一半，醬剩三成」後選剩食或更正'}
+                    placeholder={ids.length ? '例如：這幾筆都只吃一半，請依原紀錄調整' : target ? '例如：飯只吃了一半，請調整份量' : '描述餐點，或拍剩食、輸入「午餐飯剩一半，醬剩三成」後選剩食或更正'}
                     onChange={(e) => setText(e.target.value)}
                     onPaste={(e) => {
                       const files = Array.from(e.clipboardData.files)
@@ -343,13 +417,13 @@ export function useMealAssistant(date: string) {
                     </button>
                   </div>
                   <small className="muted">
-                    每次獨立處理。照片會送至模型辨識。{target ? '修改或刪除前會請你確認。' : '新增直接入帳；修改、刪除需確認。'}
+                    每次獨立處理。照片會送至模型辨識。{ids.length ? '只查詢或預覽勾選項目，不會新增或刪除。' : target ? '修改或刪除前會請你確認。' : '新增直接入帳；修改、刪除需確認。'}
                   </small>
                   {status.pending > 0 && <small>有尚未同步的變更，請先完成同步。</small>}
-                  <button className="primary" disabled={disabled} onClick={() => void send(target ? 'manage' : 'log')}>
-                    {target ? '預覽變更' : '記錄或調整'}
+                  <button className="primary" disabled={disabled} onClick={() => void send(ids.length ? 'adjust' : target ? 'manage' : 'log')}>
+                    {ids.length ? `預覽勾選項目的修改（${ids.length}）` : target ? '預覽變更' : '記錄或調整'}
                   </button>
-                  {!target && (
+                  {!target && !ids.length && (
                     <button className="ghost" disabled={disabled} onClick={() => void send('adjust')}>
                       剩食或更正 · 只預覽，不新增
                     </button>

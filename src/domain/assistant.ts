@@ -1,3 +1,10 @@
+export const MAX_SELECTION = 40
+export function toggleGroup(ids: number[], group: number[]) {
+  const next = group.every((id) => ids.includes(id))
+    ? ids.filter((id) => !group.includes(id))
+    : [...new Set([...ids, ...group])]
+  return next.length <= MAX_SELECTION ? next : null
+}
 export function available(value: unknown) {
   return (
     !!value &&

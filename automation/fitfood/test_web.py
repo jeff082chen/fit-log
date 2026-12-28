@@ -114,6 +114,119 @@ class Web(unittest.TestCase):
 
         return old, req, plan, preview
 
+    def test_receipt_uses_verified_rows_not_model_claim(self):
+        import webapi as w
+
+        plan = dict(
+            action="add",
+            day=self.day,
+            rows=[self.row],
+            message="尚未寫入資料庫，請自行記錄",
+        )
+        result = w.process(dict(mode="log"), plan, str(uuid.uuid4()))
+        self.assertEqual(result["rows"], w.read(self.day))
+        self.assertIn("已新增 1 筆", result["message"])
+        self.assertNotIn("尚未", result["message"])
+
+    def test_readback_failure_does_not_claim_unsaved(self):
+        import webapi as w
+        from unittest.mock import patch
+
+        plan = dict(action="add", day=self.day, rows=[self.row], message="未入帳")
+        with patch.object(w, "read", side_effect=[[], RuntimeError("lost readback")]):
+            with self.assertRaises(RuntimeError):
+                w.process(dict(mode="log"), plan, str(uuid.uuid4()))
+        self.assertEqual(len(w.read(self.day)), 1)
+
+    def test_selection_size_and_day(self):
+        import webapi as w
+        from unittest.mock import patch
+
+        rows = [dict(self.row, item=f"品項 {i}") for i in range(40)]
+        result = w.process(
+            dict(mode="log"),
+            dict(action="add", day=self.day, rows=rows, message=""),
+            str(uuid.uuid4()),
+        )
+        self.assertEqual(len(result["rows"]), 40)
+        with self.assertRaises(w.Reject):
+            w.process(
+                dict(mode="log"),
+                dict(action="add", day=self.day, rows=rows + [self.row], message=""),
+                str(uuid.uuid4()),
+            )
+        req = dict(
+            day=self.day, mode="adjust", text="修改", record_ids=list(range(1, 41))
+        )
+        with patch.object(
+            w,
+            "worker",
+            return_value={"plan": {"action": "answer", "message": "待補資料"}},
+        ) as run:
+            w.ask(req, "demo")
+            self.assertEqual(len(run.call_args.args[0]["targets"]), 40)
+            with self.assertRaises(w.Reject):
+                w.ask(dict(req, day="2001-01-02"), "demo")
+            with self.assertRaises(w.Reject):
+                w.ask(dict(req, meal="晚餐"), "demo")
+            self.assertEqual(run.call_count, 1)
+
+    def test_selected_scope(self):
+        import webapi as w
+        from unittest.mock import patch
+
+        old, req, plan, preview = self.batch()
+        req["record_ids"] = [2, 1]
+        with patch.object(w, "worker", return_value=dict(plan=plan)) as run:
+            result = w.ask(req, "demo")
+            self.assertEqual(run.call_args.args[0]["targets"], [old[1], old[0]])
+            self.assertEqual(w.read(self.day), old)
+            self.assertEqual(len(result["edits"]), 2)
+            self.assertEqual(w.confirm(result["token"])["rows"][0]["kcal"], 130)
+            self.assertEqual(w.read(self.day)[2], old[2])
+
+    def test_selected_rejects_outside_and_invalid(self):
+        import webapi as w
+
+        old, req, plan, preview = self.batch()
+        for ids in ([1, 3], [1, 1], [True], [1.0], [1, 99], list(range(1, 42)), []):
+            with self.subTest(ids=ids), self.assertRaises(w.Reject):
+                preview(dict(req, record_ids=ids))
+        for mode in ["manage", "query", "log"]:
+            with self.assertRaises(w.Reject):
+                preview(dict(req, record_ids=[1, 2], mode=mode))
+        with self.assertRaises(w.Reject):
+            preview(dict(req, record_ids=[1], record_id=1))
+        self.assertEqual(w.read(self.day), old)
+
+    def test_selected_one_or_query(self):
+        import webapi as w
+        from unittest.mock import patch
+
+        old, req, plan, preview = self.batch()
+        req["record_ids"] = [2, 3]
+        with patch.object(
+            w,
+            "worker",
+            return_value={
+                "plan": dict(
+                    action="edit",
+                    day=self.day,
+                    record_id=3,
+                    rows=[{"kcal": 123}],
+                    message="調整湯",
+                )
+            },
+        ) as run:
+            self.assertEqual(w.ask(req, "demo")["before"], old[2])
+            run.return_value["plan"]["record_id"] = 1
+            with self.assertRaises(w.Reject):
+                w.ask(req, "demo")
+            run.return_value = {"plan": dict(action="answer", message="查詢")}
+            self.assertEqual(w.ask(dict(req, mode="query"), "demo")["action"], "answer")
+            self.assertEqual(run.call_args.args[0]["targets"], old[1:])
+        self.assertEqual(w.read(self.day), old)
+
     def test_batch(self):
         import webapi as w
 
