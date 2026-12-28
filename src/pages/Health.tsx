@@ -19,6 +19,7 @@ import { Scene, useScenes } from '../ui/Scenes'
 import { Sheet, fmtDate, weekday } from '../ui/kit'
 import Icon from '../ui/Icon'
 import HealthImport from './HealthImport'
+import Biweekly from './Biweekly'
 
 const groups = [
   { title: '總覽', pose: '查看手錶', items: ['steps', 'sleep_s', 'hrv_ms', 'resting_hr'] },
@@ -44,6 +45,21 @@ function when(s: string) {
   }).format(new Date(s))
 }
 export default function Health() {
+  const [reports, setReports] = useState(location.hash === '#reports')
+  function show(value: boolean) {
+    setReports(value)
+    history.replaceState(history.state, '', location.pathname + location.search + (value ? '#reports' : ''))
+  }
+  return <>
+    <div className="seg report-switch">
+      <button className={!reports ? 'on' : ''} aria-pressed={!reports} onClick={() => show(false)}>健康概覽</button>
+      <button className={reports ? 'on' : ''} aria-pressed={reports} onClick={() => show(true)}>雙週報</button>
+    </div>
+    {reports ? <Biweekly /> : <Overview />}
+  </>
+}
+
+function Overview() {
   const db = useDB()
   const [days, setDays] = useState<Day[]>()
   const [busy, setBusy] = useState(false)

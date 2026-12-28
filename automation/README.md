@@ -45,3 +45,10 @@ python3 automation/verify_live.py
 ## 本機災難復原
 
 [加密備份、外接複製與新機重建](recovery/README.md)。公開程式不含個人資料，復原須另備加密快照及解密金鑰。
+
+## 健康雙週報（本機）
+
+- 新裝：先完成單一 owner、Garmin、`fit_jobs.sql`，再由管理者一次套用 `adapters/local-postgres/biweekly.sql`。不要把 `biweekly` 加入 PostgREST 公開 schema；備份要涵蓋私有表與角色。從完整備份恢復不用重建。雲端 adapter 僅可做唯讀分析。
+- 先跑 `python3 automation/test_biweekly.py`、`python3 automation/check_report.py`。`python3 automation/biweekly.py preview --period YYYY-MM-DD` 用已結束的期首做唯讀驗證，含私人資料，不貼公開紀錄。期首為 2026-12-21 加減 14 天的整數倍。歷史回算由管理者比對來源後按期存入同版 snapshot，analysis 為 SQL NULL，禁止偽造 AI 解讀、覆蓋或寫未結束期間。
+- 按 jobs.json 將 `fit-biweekly-due.sh` 放到執行 profile 的 scripts 下，設定原 job 名稱、排程、script、prompt 並保留 agent、模型、時區與 Inbox。每週一檢查上一個已結束的雙週，已存時 `wakeAgent:false` 不喚醒模型；漏跑可在下一次檢查補最近完整一期。跨多期的缺口需人工核對，不平移錨點。不得另留月報排程。
+- `prepare` 輸出三期數據、摘要指紋與上期行動；`save` 只接收 stdin JSON，重算指紋、拒絕資料漂移，用專用角色新增，再另連線回讀全份內容。驗收以 `verified` 和本人 RPC 查到同一期間為準，不能只看 cron 成功。驗證 `python3 automation/verify_live.py` 後再部署前端。

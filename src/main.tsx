@@ -5,6 +5,7 @@ import App from './App'
 import './styles.css'
 import './coast.css'
 import './health.css'
+import './biweekly.css'
 
 registerSW({ immediate: true })
 

@@ -50,8 +50,8 @@ supabase/
 ├─ migrate_v1_to_v2.sql   v1 → v2 一次性遷移
 └─ test/                  本機遷移測試（個人資料副本放在被 gitignore 的 fixtures/）
 docs/             需求、規格、使用說明、資料說明
-.claude/skills/     AI 助理的 skill：fit-log-food、fit-log-monthly-report（各平台副本的唯一正本，見 .claude/README.md）
-.claude/schedules/  排程任務的定義備份：Fit Log 月報
+.claude/skills/     AI 助理的 skill：fit-log-food、fit-log-biweekly-report（各平台副本的唯一正本，見 .claude/README.md）
+.claude/schedules/  排程任務的定義備份：Fit Log 雙週報
 ```
 
 ## 2. 名詞與資料模型
@@ -106,7 +106,7 @@ docs/             需求、規格、使用說明、資料說明
 
 ## 4. 指標（metrics.ts、frequency.ts、body.ts、nutrition.ts）
 
-- **訓練頻率**。7、14、28 日窗口含截止日，前期與現期等長且不重疊。App 預設截至今天。選「上月」時以裝置當地日期取上個完整曆月和再前一個月，分別按當月日數換算週均。月報以台北日期計算，另列第三個月。同日各場重訓、有氧分別按日期去重，總日數取聯集。每週平均為該窗口合計 × 7 ÷ 窗口天數。已完成輪長為完成日減開始日加一，排除中斷及尚未完成的輪次。
+- **訓練頻率**。7、14、28 日窗口含截止日，前期與現期等長且不重疊。App 預設截至今天。選「上月」時以裝置當地日期取上個完整曆月和再前一個月，分別按當月日數換算週均。雙週報另以固定 14 日為區間，與「上月」及滑動 14 日不同。同日各場重訓、有氧分別按日期去重，總日數取聯集。每週平均為該窗口合計 × 7 ÷ 窗口天數。已完成輪長為完成日減開始日加一，排除中斷及尚未完成的輪次。
 - **每週正式組數**。依 ISO 週與類別統計，單邊相同組序的左右正式組合計一組，有氧不計。僅有出席紀錄且無次數、秒數的舊資料計入訓練日，不納入重訓組數。
 - **個人紀錄**：各重量的最佳次數（計秒為秒數）；最重完成重量＝曾在下限以上完成的最大 kg（輔助越少越重）；有氧為最長時間。不計算 e1RM。
 - **訓練量**：Σ L×次數，只算正式組。
@@ -139,7 +139,7 @@ docs/             需求、規格、使用說明、資料說明
 ## 7. 資料庫（supabase/schema.sql）
 
 - 所有表都有 `user_id`（預設 `auth.uid()`）、`updated_at` 觸發器與 RLS「只能讀寫自己的資料」。表與表之間的業務外鍵包含 `user_id`，避免跨帳號參照；例外是 `progression_events.entry_id` 只參照 `entries(id)`（`apply_plan` 與 `restore_backup` 另外檢查同帳號）。`body_metrics`、`cycles`、`food_logs`、`food_gaps` 只參照 `auth.users`，沒有業務表外鍵。
-- **`set_log` view**：一列一組的平面表格，含日期、類別、動作、屬性、當時計畫、kg、有效負重、次數、秒數、力竭、`at_plan_weight`（在計畫重量下的正式組）、`is_bridge`（銜接組；只看 kg＝W 且有 next_weight，可能誤標（只有銜接開、S>1 時的第 1 組是銜接組；判斷時以當次 `entries.plan.bridge_set`（缺時回查 `settings.bridge_set`）、計畫組數與 `idx = 1` 為準））、`hit_top`（達到上限）。給 AI 助理查詢與月報使用。
+- **`set_log` view**：一列一組的平面表格，含日期、類別、動作、屬性、當時計畫、kg、有效負重、次數、秒數、力竭、`at_plan_weight`（在計畫重量下的正式組）、`is_bridge`（銜接組；只看 kg＝W 且有 next_weight，可能誤標（只有銜接開、S>1 時的第 1 組是銜接組；判斷時以當次 `entries.plan.bridge_set`（缺時回查 `settings.bridge_set`）、計畫組數與 `idx = 1` 為準））、`hit_top`（達到上限）。給 AI 助理查詢與雙週報使用。
 - **函式**（security invoker，在單一交易內完成）：
   - `apply_plan(p_exercise, p_plan, p_event)`：更新動作計畫並寫入事件。
   - `commit_workout_ops(p_ops)` 將開始、結束與計畫連動等多筆操作各自包成交易。
@@ -198,3 +198,9 @@ npm run build
 ```
 
 Supabase URL 與 publishable key 寫在 `src/data/supabase.ts`，是設計給前端公開使用的；資料由登入與 RLS 保護。修改資料表時同時更新 `schema.sql`、`DATA_GUIDE.md`、本文件，必要時更新 skill。
+
+### 本機雙週報
+
+`automation/biweekly.py` 與 `automation/adapters/local-postgres/biweekly.sql` 共用台北 2026-12-21 週一錨點，以已結束的三個連續 14 日區間計算快照。藉由 `fit_report` 本人限定唯讀查詢，不能存原始附註或帳號於快照。運動日、正式組、輪次、各營養素有效日與現行目標、體組成 FFMI、Garmin 有效日及睡眠獨立計算。配對訓練隔夜只算同一期次日，平日／週末比較各需四筆；攝取減估計消耗不代表真實能量平衡。查不到 Garmin 時標明限制。
+
+`biweekly.archive` 是私人 RLS 表，鍵為帳號及期首，存產生時間、版本化三期統計、解讀與來源。`fit_biweekly_writer` 只有透過限定函式新增上一個已結束期間的權利，不允許覆蓋；回算限定管理員，無 AI 文字。`public.fit_periods()`、`public.fit_period(p_period date)` 以 `auth.uid()` 篩選、隱藏 owner。網站只在健康頁開啟雙週報時讀取，非離線同步表，不進 App JSON 匯出；還原以私有資料庫備份為準。

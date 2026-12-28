@@ -4,7 +4,7 @@
 訓練以 `set_log` view 為主（一列一組，已含類別、動作、計畫、有效負重與判斷欄位）。以下 `:uid`、`:from`、`:to` 代入實際值。
 
 ```sql
--- 1. 每月重訓組數與訓練日，單側有訓練但沒有完整組時保留日期
+-- 1. 每期重訓組數與訓練日，單側有訓練但沒有完整組時保留日期
 with slots as (
   select category, date, entry_id, idx,
     bool_or(side='both' and (reps is not null or seconds is not null)) or
@@ -104,12 +104,10 @@ select category, max(date) as last_date, (:to)::date - max(date) as days_ago
 from set_log where user_id = :uid and date<=:to and kind = 'working'
 group by category order by last_date;
 
--- 10. 最近三個完整曆月。:to 為報告月末
-with months as (
-  select k, (date_trunc('month', (:to)::timestamp) - make_interval(months => k))::date as lo
-  from generate_series(0, 2) as g(k)
-), periods as (
-  select k,lo,(lo + interval '1 month')::date - 1 as hi from months
+-- 10. 最近三個完整雙週。:to 為報告期末
+with periods as (
+  select k, (:to)::date-13-14*k as lo, (:to)::date-14*k as hi
+  from generate_series(0,2) as g(k)
 ), slots as (
   select date,measure,entry_id,idx,
     bool_or(side='both' and (seconds is not null or reps is not null)) or
@@ -134,12 +132,12 @@ where l.user_id=:uid and l.kind='working' and l.measure<>'cardio' and l.date bet
 order by l.exercise,l.date,s.started_at,l.entry_id,l.idx,l.side;
 ```
 
-第 8–10 個查詢以報告月末為截止日。第 10 個查詢 k=0 為現期，k=1、2 分別往前一、二個月，n 為當月日數。歷史覆蓋不足須註明。
+第 8–10 個查詢以報告期末為截止日。第 10 個查詢 k=0 為現期，k=1、2 分別往前一、二期，n 為 14 日。歷史覆蓋不足須註明。
 
 第 8 個查詢依 `docs/SPEC.md` 第 5 節計算：`routines_from` 以後的日子，依當次 `entries.plan.routines` 判定，缺快照時才回查啟用動作。每個必做動作當天都有完整正式組才算完成，單邊要同組左右配對；之前的日子只看 `cycle_credits`。同一天同一課表只算一次。下一輪由 App 在完成後的下一個有紀錄日子自動建立，所以本輪可能已經全部完成、只是還沒開新的一輪。
 
 ```sql
-select date_trunc('month',date)::date as month_start,
+select (:to)::date-13-14*(((:to)::date-date)/14) as period_start,
        count(*) filter (where day_ok) as valid_days,
        count(*) filter (where not day_ok) as partial_days,
        max(date) filter (where day_ok) as latest_day,

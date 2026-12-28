@@ -1,4 +1,4 @@
 Fit Log 操作入口｜同版本規則與單一環境搭配，不跨庫重試。
 飲食：.claude/skills/fit-log-food/SKILL.md。Supabase 使用 automation/adapters/supabase/food.md；本機使用 automation/adapters/fitfood-mcp/food.md。未選環境不要寫入；入帳狀態待確認時先查證。
-月報：.claude/schedules/fit-log-monthly-report.md + .claude/skills/fit-log-monthly-report/SKILL.md，另讀 automation/adapters/postgres/report.md 及所選環境 report.md。營養助理不執行月報。
+雙週報：.claude/schedules/fit-log-biweekly-report.md + .claude/skills/fit-log-biweekly-report/SKILL.md，另讀 automation/adapters/postgres/report.md 及所選環境 report.md。營養助理不執行雙週報。
 需要完整可貼上的指示時，依 automation/README.md 手動組合；此檔是入口，不另存第二份規則。

@@ -78,7 +78,7 @@ function Shell({ email }: { email: string }) {
   const store = useStore()
   const db = useDB()
   const status = useStatus()
-  const [tab, setTab] = useState<Tab>(() => (read('tab') as Tab) || 'today')
+  const [tab, setTab] = useState<Tab>(() => location.hash === '#reports' ? 'health' : (read('tab') as Tab) || 'today')
   const [stack, setStack] = useState<Overlay[]>([])
   const top = stack[stack.length - 1]
 
@@ -100,6 +100,7 @@ function Shell({ email }: { email: string }) {
   }
   const pop = () => history.back()
   const go = (t: Tab) => {
+    if (t !== 'health' && location.hash === '#reports') history.replaceState(history.state, '', location.pathname + location.search)
     setTab(t)
     write('tab', t)
     window.scrollTo(0, 0)

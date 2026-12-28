@@ -7,6 +7,8 @@ def load(name):
     path=(root/name).resolve()
     if root not in path.parents:raise ValueError(name)
     return path.read_text().strip()
+def local_set_log():
+    return load('supabase/schema.sql').split('create or replace view public.set_log with (security_invoker = true) as\n')[1].split(';')[0]
 def render(job,env):
     if env not in ('local','supabase'):raise ValueError(env)
     if job=='nutrition':
@@ -19,7 +21,7 @@ def render(job,env):
     for p in spec['sql']:
         text=load(p)
         if env=='local' and job=='report':
-            view=load('supabase/schema.sql').split('create or replace view public.set_log with (security_invoker = true) as\n')[1].split(';')[0]
+            view=local_set_log()
             src='from (\n'+view+'\nwhere s.user_id=(select user_id from public.settings)\n)'
             text,count=re.subn(r'from (?:public\.)?set_log\b( sl| l\b)?',lambda m:src+(m[1] or ' as sl'),text)
             if count<1 or re.search(r'from (?:public\.)?set_log\b',text,re.I):raise ValueError('review view mapping')

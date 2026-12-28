@@ -1,6 +1,6 @@
 # Fit Log 資料說明（給 LLM 與分析工具）
 
-這份說明會附在 App 匯出的 JSON 檔裡（`_guide` 欄位），也是 `fit-log-monthly-report` skill 讀資料的依據。資料庫的正式定義在 `supabase/schema.sql`，名詞定義在 `docs/SPEC.md`；三者不一致時以 schema.sql 為準，並應修正文件。
+這份說明會附在 App 匯出的 JSON 檔裡（`_guide` 欄位），也是 `fit-log-biweekly-report` skill 讀資料的依據。資料庫的正式定義在 `supabase/schema.sql`，名詞定義在 `docs/SPEC.md`；三者不一致時以 schema.sql 為準，並應修正文件。
 
 ## Garmin 健康資料
 
@@ -14,7 +14,7 @@
 - `exported_at`：匯出時間（ISO 8601，UTC）。
 - `_guide`：本說明全文。
 - `settings`：一個物件；其餘欄位都是陣列，一個元素是一列。
-- 日期欄位（`date`、`start_date`、`birth_date`、`routines_from`）是記錄裝置當地時區的日曆日 `YYYY-MM-DD`（使用者在台灣時即台灣日期；月報以台北日期劃分月份）；`*_at` 欄位是 UTC 時間戳。
+- 日期欄位（`date`、`start_date`、`birth_date`、`routines_from`）是記錄裝置當地時區的日曆日 `YYYY-MM-DD`（使用者在台灣時即台灣日期；雙週報以台北日期劃分期間）；`*_at` 欄位是 UTC 時間戳。
 - 數值為 `null` 代表「沒有記錄或不知道」，不是 0。
 
 ## 表與欄位
