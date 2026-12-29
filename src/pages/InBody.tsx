@@ -1,22 +1,12 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { AccountId } from '../app/audience'
 import { useStore } from '../app/data'
-import { today } from '../app/actions'
 import { supabase, SUPABASE_URL } from '../data/supabase'
 
 const path = '/api/nutrition/inbody'
 export const localBody = window.isSecureContext && new URL(SUPABASE_URL).origin === location.origin
-const labels = { weight: '體重 kg', smm: '骨骼肌 kg', body_fat_pct: '體脂率 %', fit_score: 'FitScore' }
-const reasons = {
-  date: '不是今天的量測',
-  same_day: '同一天已有不同的量測',
-  ocr: '辨識結果需要核對',
-  score: '分數不一致或有多筆相符紀錄',
-}
-type Item = { date: string } & Record<keyof typeof labels, number>
-type Pending = { id: string; item: Item; reason: keyof typeof reasons }
-type Status = { enabled: boolean; pending: Pending[]; last_used: string | null }
-type Payload = File | { action: 'issue' | 'revoke' | 'accept' | 'discard'; job?: string; item?: Item }
+type Status = { enabled: boolean; last_used: string | null }
+type Payload = File | { action: 'issue' | 'revoke' }
 const failed = '無法確認結果，請重新整理並核對紀錄。'
 async function send(owner: string, data?: Payload) {
   const {
@@ -39,14 +29,14 @@ async function send(owner: string, data?: Payload) {
   if (!res.ok) throw Error(value.message || failed)
   return value
 }
-function useInBody() {
+function useInBody(loadStatus: boolean) {
   const owner = useContext(AccountId),
     [state, set] = useState<Status>(),
     [busy, lock] = useState(false),
     [msg, notice] = useState(''),
     [offline, error] = useState(false)
   useEffect(() => {
-    if (!localBody || !owner || busy) return
+    if (!loadStatus || !localBody || !owner || busy) return
     let live = true
     function load() {
       if (document.hidden) return
@@ -67,7 +57,7 @@ function useInBody() {
       live = false
       document.removeEventListener('visibilitychange', load)
     }
-  }, [owner, busy])
+  }, [owner, busy, loadStatus])
   async function submit(data: Payload) {
     if (busy) return
     lock(true)
@@ -95,7 +85,7 @@ function useInBody() {
   }
 }
 export function InBodySetup() {
-  const { state, busy, submit, info } = useInBody(),
+  const { state, busy, submit, info } = useInBody(true),
     [key, show] = useState(''),
     [copied, mark] = useState(false)
   const field = useRef<HTMLInputElement>(null)
@@ -115,7 +105,7 @@ export function InBodySetup() {
       </div>
       <p className="small">
         產生並複製金鑰，用 Safari 下載捷徑，安裝時貼上。之後從 InBody+ 分享四張趨勢圖合成的圖片，選「Fit Log
-        InBody」。
+        InBody」。辨識成功會直接存入，結果顯示在捷徑回條。
       </p>
       <p className="small muted">
         金鑰只顯示這一次。請勿轉傳設定後的捷徑。只想偶爾上傳？直接到「身體量測」選圖即可。
@@ -177,13 +167,13 @@ export function InBodySetup() {
   )
 }
 export function InBodyImport() {
-  const { state, busy, submit, info } = useInBody(),
+  const { busy, submit, info } = useInBody(false),
     store = useStore(),
     file = useRef<HTMLInputElement>(null)
   if (!localBody) return null
-  async function process(data: Payload) {
+  async function process(data: File) {
     const result = await submit(data)
-    if (result && ['saved', 'supplemented', 'duplicate'].includes(result.status)) await store.sync()
+    if (result) await store.sync()
   }
   return (
     <section className="card">
@@ -207,67 +197,9 @@ export function InBodyImport() {
         匯入 InBody+ 分享圖
       </button>
       <p className="small muted">
-        選自己的完整四圖（公斤）。只讀最後一筆，圖片在本機辨識、不留存。當天且核對一致會直接存入；相符紀錄只補缺少的分數。
+        選自己的完整四圖（公斤），辨識後直接存入最後一筆。若有誤，點下方紀錄即可修改。圖片在本機辨識、不留存。
       </p>
       {info}
-      {state?.pending.map(({ id, item, reason }) => (
-        <form
-          key={id}
-          onSubmit={(e) => {
-            e.preventDefault()
-            const entries = new FormData(e.currentTarget)
-            const values = { ...item, date: String(entries.get('date')) }
-            for (const k of Object.keys(labels) as (keyof typeof labels)[]) values[k] = Number(entries.get(k))
-            void process({ action: 'accept', job: id, item: values })
-          }}
-        >
-          <h3>待確認 · {reasons[reason]}</h3>
-          <label>
-            量測日期
-            <input
-              type="date"
-              name="date"
-              max={today()}
-              min="2000-01-01"
-              required
-              defaultValue={item.date}
-              readOnly={reason === 'score'}
-            />
-          </label>
-          <div className="grid3">
-            {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => (
-              <label key={k}>
-                {labels[k]}
-                <input
-                  type="number"
-                  name={k}
-                  required
-                  defaultValue={item[k]}
-                  readOnly={reason === 'score'}
-                  min={0}
-                  max={k === 'fit_score' ? 1000 : k === 'body_fat_pct' ? 99.9 : 500}
-                  step={k === 'fit_score' ? 1 : 0.1}
-                />
-              </label>
-            ))}
-          </div>
-          <p className="small muted">
-            {reason === 'score'
-              ? '請點下方原紀錄核對或修改，再略過此筆。'
-              : '請逐項核對。與舊資料不同會另存，不會覆蓋。'}
-          </p>
-          <div className="row gap">
-            {reason !== 'score' && (
-              <button type="submit" disabled={busy} className="primary">
-                確認儲存
-              </button>
-            )}
-            <button type="button" disabled={busy} onClick={() => process({ action: 'discard', job: id })}>
-              略過
-            </button>
-          </div>
-        </form>
-      ))}
     </section>
   )
 }

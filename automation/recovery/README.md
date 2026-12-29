@@ -79,4 +79,4 @@ python3 ops/vault.py copy "backups/$STAMP" "/Volumes/外接硬碟名稱"
 
 ## InBody+（私有站）
 
-主帳號和家人各自設定捷徑金鑰，亦可在身體頁直接選圖。不使用 Garmin 金鑰或飲食模型。新建站在 family.sql 後安裝 inbody.sql；還原既有備份確認 fit_inbody 角色、私有 schema、Vision 執行檔、Tesseract 與捷徑的 HTTPS 站址。見[設定與部署](../INBODY.md)。
+主帳號和家人各自設定捷徑金鑰，亦可在身體頁直接選圖。兩個入口辨識成功即入帳、顯示回條；若有誤直接點量測紀錄修改。不使用 Garmin 金鑰或飲食模型。新建站在 family.sql 後安裝 inbody.sql；舊版先處理遺留草稿，再重套 inbody.sql 並同步更新 API 與前端。還原既有備份確認 fit_inbody 角色、私有 schema、Vision 執行檔、Tesseract 與捷徑的 HTTPS 站址。見[設定與部署](../INBODY.md)。

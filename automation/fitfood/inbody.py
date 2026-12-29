@@ -22,7 +22,7 @@ LIMIT = 10 * 1024 * 1024
 BUSY = asyncio.Lock()
 
 
-def call(action, *, uid=None, key=None, data=None, job=None):
+def call(action, *, uid=None, key=None, data=None):
     # Only the trusted web handler may supply a GoTrue-verified account.
     p = {"action": action}
     if uid:
@@ -31,8 +31,6 @@ def call(action, *, uid=None, key=None, data=None, job=None):
         if not KEY.fullmatch(key):
             raise ValueError()
         p["digest"] = hashlib.sha256(key.encode()).hexdigest()
-    if job:
-        p["job"] = str(uuid.UUID(job))
     if data:
         p["data"] = data
     # No credentials or unescaped text in argv, psql commands or error logs.
@@ -146,7 +144,7 @@ def parse(lines, text):
         headers.append(choices[0])
     a = values(end, headers)
     # Match both endpoints of each summary. Ignore graph extrema and the change badges.
-    a["review"] = dates != DATES.findall(text) or headers != pairs(text.splitlines())
+    a["caution"] = dates != DATES.findall(text) or headers != pairs(text.splitlines())
     return a
 
 
@@ -249,7 +247,7 @@ def recognize(raw):
                 Image.Resampling.LANCZOS,
             )
             try:
-                return parse(vision(resized, 6), text) | {"review": True}
+                return parse(vision(resized, 6), text) | {"caution": True}
             except unavailable:
                 break
             except ValueError:
@@ -262,7 +260,7 @@ def recognize(raw):
 
 
 def single_engine(text):
-    # English OCR cannot read the Chinese labels. Offer a draft ONLY on a Vision outage.
+    # English OCR cannot read the Chinese labels. Use only on a Vision outage, with a caution on the receipt.
     if (
         not re.search(r"InBody[+*]", text, re.I)
         or "FitScore" not in text
@@ -277,17 +275,14 @@ def single_engine(text):
     start, end = [dt.datetime.strptime(x, "%Y/%m/%d").date() for x in dates]
     if end < start:
         raise ValueError()
-    return values(end, [PAIR.match(s).groups() for s in pairs]) | {"review": True}
+    return values(end, [PAIR.match(s).groups() for s in pairs]) | {"caution": True}
 
 
 NOTICES = {
     "saved": "已新增量測",
     "supplemented": "已補上 FitScore，原量測不變",
-    "review": "待確認，請到 Fit Log → 身體量測核對",
-    "discarded": "已略過",
     "duplicate": "已有相同量測，未重複新增",
-    "full": "待確認已滿，請先整理後再傳",
-    "stale": "這筆已處理，請重新整理",
+    "score_conflict": "量測相同但分數不同或有多筆相符，未更動原紀錄。需要更正時請點選身體頁的紀錄。",
     "unauthorized": "金鑰已失效",
     "revoked": "已停用捷徑",
 }
@@ -331,7 +326,9 @@ async def endpoint(req, owner, origins):
             if not uid:
                 return reply(401, "請重新登入")
         if req.method == "GET":
-            return reply(**await asyncio.to_thread(call, "status", uid=uid))
+            # Old cached clients call .map() on this field until their next update.
+            state = await asyncio.to_thread(call, "status", uid=uid)
+            return reply(**state, pending=[])
         if (
             not share
             and req.headers.get("content-type", "").split(";")[0] == "application/json"
@@ -342,14 +339,8 @@ async def endpoint(req, owner, origins):
                 return reply(key=await asyncio.to_thread(issue, uid), status="issued")
             if action == "revoke":
                 res = await asyncio.to_thread(call, action, uid=uid)
-            elif action in ("accept", "discard"):
-                if action == "accept":
-                    item = validate(body["item"])
-                res = await asyncio.to_thread(
-                    call, action, uid=uid, job=str(uuid.UUID(body["job"])), data=item
-                )
             else:
-                raise ValueError()
+                return reply(422, "不支援此操作，請重新整理後直接編輯量測紀錄。")
         else:
             if BUSY.locked():
                 return reply(429, "正在辨識其他圖片，請稍後再傳")
@@ -361,10 +352,14 @@ async def endpoint(req, owner, origins):
                 )
         status = res["status"]
         msg = NOTICES[status]
-        if item and status in ("saved", "duplicate", "supplemented", "review"):
+        if item and status in ("saved", "duplicate", "supplemented", "score_conflict"):
+            if status == "score_conflict":
+                msg += "\n圖片辨識結果（未寫入）"
             msg += f"\n{item['date']} · 體重 {item['weight']} kg · 骨骼肌 {item['smm']} kg · 體脂 {item['body_fat_pct']}% · FitScore {item['fit_score']}"
+            if item.get("caution") and status in ("saved", "supplemented"):
+                msg += "\n辨識結果有疑義，若有誤請直接修改身體頁的紀錄。"
         return reply(
-            {"unauthorized": 401, "stale": 409, "full": 409}.get(status, 200),
+            401 if status == "unauthorized" else 200,
             msg,
             status=status,
         )

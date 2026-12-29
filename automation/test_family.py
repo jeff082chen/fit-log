@@ -113,6 +113,101 @@ class Family(unittest.TestCase):
             "postgres",
         )
 
+    def test_direct_receipts(self):
+        import inbody as ib
+        import webapi
+        from starlette.testclient import TestClient
+
+        path = webapi.BASE + "inbody"
+        headers = {
+            "Origin": next(iter(webapi.ORIGINS)),
+            "Authorization": "Bearer isolated",
+        }
+        client = TestClient(webapi.app)
+        item = dict(
+            date="2023-02-05",
+            weight=66.2,
+            smm=29.8,
+            body_fat_pct=21.5,
+            fit_score=689,
+            caution=True,
+        )
+        with (
+            patch.object(ib, "DB", b.DB),
+            patch.object(ib, "recognize", return_value=item),
+        ):
+            for who in (self.primary, self.two):
+                with (
+                    self.subTest(primary=who == self.primary),
+                    patch.object(webapi, "owner", return_value=who),
+                ):
+                    key = ib.issue(who)
+                    try:
+                        receipt = client.post(
+                            path + "/share",
+                            content=b"fixture",
+                            headers={"X-Fit-Key": key},
+                        )
+                        self.assertEqual(receipt.status_code, 200)
+                        self.assertIn("已新增量測", receipt.text)
+                        self.assertIn("FitScore 689", receipt.text)
+                        self.assertNotIn("待確認", receipt.text)
+                        self.assertEqual(
+                            self.rpc(
+                                who,
+                                "count(*) from public.body_metrics where fit_score=689",
+                            ),
+                            "1",
+                        )
+                        self.assertEqual(
+                            self.rpc(
+                                self.one,
+                                "count(*) from public.body_metrics where fit_score=689",
+                            ),
+                            "0",
+                        )
+                        self.assertEqual(
+                            client.post(
+                                path, headers=headers, content=b"fixture"
+                            ).json()["status"],
+                            "duplicate",
+                        )
+                        with patch.object(
+                            ib, "recognize", return_value=dict(item, weight=66.3)
+                        ):
+                            self.assertEqual(
+                                client.post(
+                                    path, headers=headers, content=b"fixture"
+                                ).json()["status"],
+                                "saved",
+                            )
+                        self.assertEqual(
+                            self.rpc(
+                                who,
+                                "count(*) from public.body_metrics where fit_score=689",
+                            ),
+                            "2",
+                        )
+                        for op in ("accept", "discard"):
+                            self.assertEqual(
+                                client.post(
+                                    path,
+                                    headers=headers,
+                                    json={
+                                        "action": op,
+                                        "job": str(uuid4()),
+                                        "item": item,
+                                    },
+                                ).status_code,
+                                422,
+                            )
+                    finally:
+                        ib.call("revoke", uid=who)
+                        b.sql(
+                            f"delete from public.body_metrics where user_id='{who}' and fit_score=689;",
+                            "postgres",
+                        )
+
     def test_inbody(self):
         import inbody as ib
         from datetime import datetime
@@ -126,7 +221,7 @@ class Family(unittest.TestCase):
             smm=31.2,
             body_fat_pct=18.5,
             fit_score=742,
-            review=False,
+            caution=False,
         )
 
         def rows(who):
@@ -148,35 +243,47 @@ class Family(unittest.TestCase):
             )
             self.assertEqual(rows(self.one), "0")
             self.assertEqual(rows(uid), "1")
-            conflict = dict(item, weight=72.2)
+            # Both web uploads and Shortcuts write directly, including old dates,
+            # independent OCR mismatches and a second measurement on the same day.
+            conflict = dict(item, weight=72.2, caution=True)
             self.assertEqual(
-                ib.call("submit", uid=uid, data=conflict)["status"], "review"
-            )
-            self.assertEqual(rows(uid), "1")
-            job = ib.call("status", uid=uid)["pending"][0]
-            self.assertFalse(ib.call("status", uid=self.one)["pending"])
-            self.assertEqual(
-                ib.call("accept", uid=self.one, job=job["id"], data=conflict)["status"],
-                "stale",
-            )
-            self.assertEqual(
-                ib.call("accept", uid=uid, job=job["id"], data=conflict)["status"],
-                "saved",
-            )
-            self.assertEqual(
-                ib.call("accept", uid=uid, job=job["id"], data=conflict)["status"],
-                "stale",
+                ib.call("submit", uid=uid, data=conflict)["status"], "saved"
             )
             self.assertEqual(rows(uid), "2")
-            pending = ib.call(
-                "submit", key=key, data=dict(item, review=True, weight=73)
-            )
-            self.assertEqual(pending["status"], "review")
-            job = ib.call("status", uid=uid)["pending"][0]
             self.assertEqual(
-                ib.call("discard", uid=uid, job=job["id"])["status"], "discarded"
+                ib.call("submit", key=key, data=conflict)["status"], "duplicate"
             )
-            self.assertFalse(ib.call("status", uid=uid)["pending"])
+            self.assertEqual(
+                ib.call("submit", key=key, data=dict(item, fit_score=741))["status"],
+                "score_conflict",
+            )
+            self.assertEqual(
+                self.rpc(uid, "fit_score from public.body_metrics where weight=71.4"),
+                "742",
+            )
+            past = dict(item, date="2021-03-25", caution=True)
+            self.assertEqual(ib.call("submit", key=key, data=past)["status"], "saved")
+            self.assertEqual(self.rpc(uid, "count(*) from public.body_metrics"), "3")
+            self.assertEqual(
+                self.rpc(self.primary, "count(*) from public.body_metrics"), "0"
+            )
+            self.assertEqual(
+                self.rpc(self.one, "count(*) from public.body_metrics"), "0"
+            )
+            self.assertEqual(ib.call("status", uid=uid).get("pending", []), [])
+            with self.assertRaises(RuntimeError):
+                ib.call("accept", uid=uid, data=item)
+            for who in (self.primary, self.one):
+                self.assertEqual(
+                    ib.call("submit", uid=who, data=past)["status"], "saved"
+                )
+                self.assertEqual(
+                    self.rpc(who, "count(*) from public.body_metrics"), "1"
+                )
+                b.sql(
+                    f"delete from public.body_metrics where user_id='{who}';",
+                    "postgres",
+                )
             nextkey = ib.issue(uid)
             self.assertFalse(ib.call("check", key=key)["enabled"])
             ib.call("revoke", uid=uid)

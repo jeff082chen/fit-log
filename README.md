@@ -7,7 +7,7 @@
 
 ## InBody+（私有站）
 
-從 iPhone 捷徑或「身體」上傳 InBody+ 分享圖，自動讀取最新一筆量測與 FitScore。主帳號和家人帳號分開，Mac 本機辨識，不讀 Apple 健康。見[設定與部署](automation/INBODY.md)。
+從 iPhone 捷徑或「身體」上傳 InBody+ 分享圖，直接儲存最新一筆量測與 FitScore，回條顯示結果，有誤點紀錄更正。主帳號和家人帳號分開，Mac 本機辨識，不讀 Apple 健康。見[設定與部署](automation/INBODY.md)。
 
 ## 家人版（私有站）
 

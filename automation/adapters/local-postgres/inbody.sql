@@ -1,4 +1,4 @@
--- Private Fit Log installation only. Run once as the schema owner after family.sql.
+-- Private Fit Log installation only. Install or upgrade as the schema owner after family.sql.
 begin;
 set local lock_timeout = '4s';
 set local statement_timeout = '20s';
@@ -17,30 +17,40 @@ begin
     execute src;
   end if;
 end $$;
-create role fit_inbody login noinherit;
-create schema inbody;
+-- Keep existing pairings on an upgrade. Never discard an outstanding draft.
+do $$
+begin
+  if to_regnamespace('inbody') is null then
+    create role fit_inbody login noinherit;
+    create schema inbody;
+    create table inbody.devices (
+      uid uuid primary key references auth.users(id) on delete cascade,
+      digest text unique not null check(digest ~ '^[0-9a-f]{64}$'),
+      last_used timestamptz
+    );
+  elsif not exists (select 1 from pg_proc where oid=to_regprocedure('inbody.request(jsonb)')
+          and proowner=current_user::regrole and prosecdef)
+      or to_regclass('inbody.devices') is null then
+    raise exception 'unexpected inbody installation';
+  end if;
+  if to_regclass('inbody.pending') is not null then
+    lock table inbody.pending in access exclusive mode;
+    if exists(select from inbody.pending) then
+      raise exception 'finish outstanding InBody drafts before upgrading';
+    end if;
+    -- Leave the empty legacy table in place for an API/RPC rollback.
+  end if;
+end $$;
 revoke all on schema inbody from public, anon, authenticated;
-create table inbody.devices (
-  uid uuid primary key references auth.users(id) on delete cascade,
-  digest text unique not null check(digest ~ '^[0-9a-f]{64}$'),
-  last_used timestamptz
-);
-create table inbody.pending (
-  id uuid primary key default gen_random_uuid(),
-  uid uuid not null references auth.users(id) on delete cascade,
-  item jsonb not null, reason text not null,
-  created timestamptz not null default now(), unique(uid,item)
-);
 revoke all on all tables in schema inbody from public, anon, authenticated, fit_inbody;
 -- The trusted loopback service supplies either a verified GoTrue UID or a key digest.
-create function inbody.request(p jsonb) returns jsonb language plpgsql security definer
+create or replace function inbody.request(p jsonb) returns jsonb language plpgsql security definer
 set search_path=pg_catalog,pg_temp as $$
-<<vars>>
 declare
   op text:=p->>'action'; u uuid:=(p->>'uid')::uuid; k text:=p->>'digest';
-  job uuid:=(p->>'job')::uuid; item jsonb:=p->'data'; reason text;
+  item jsonb:=p->'data';
   today date:=(now() at time zone 'Asia/Taipei')::date; d date;
-  w numeric; m numeric; fat numeric; score int; n int; found_id uuid;
+  w numeric; m numeric; fat numeric; score int; found_id uuid;
   result text; matches int; prev smallint;
 begin
   if u is null then
@@ -61,13 +71,7 @@ begin
     return '{"status":"revoked"}';
   elsif op='status' then
     return jsonb_build_object('enabled',exists(select from inbody.devices where uid=u),
-      'last_used',(select last_used from inbody.devices where uid=u),
-      'pending',coalesce((select jsonb_agg(jsonb_build_object('id',id,'item',q.item,'reason',q.reason) order by created)
-            from inbody.pending q where uid=u),'[]'::jsonb));
-  elsif op in ('discard','accept') then
-    delete from inbody.pending where uid=u and id=job;
-    if not found then return '{"status":"stale"}'; end if;
-    if op='discard' then return '{"status":"discarded"}'; end if;
+      'last_used',(select last_used from inbody.devices where uid=u));
   elsif op is distinct from 'submit' then raise exception 'bad action';
   end if;
   d:=(item->>'date')::date; w:=(item->>'weight')::numeric; m:=(item->>'smm')::numeric;
@@ -78,11 +82,9 @@ begin
   end if;
   -- Serialize the short check/insert against ordinary manual writers as well as retries.
   lock table public.body_metrics in share row exclusive mode;
-  select count(*) into n from public.body_metrics where user_id=u and date=d;
   select count(*) into matches from public.body_metrics where user_id=u and date=d
     and weight=w and smm=m and body_fat_pct=fat;
-  if op='submit' and coalesce((item->>'review')::boolean,true) then reason:='ocr';
-  elsif matches>0 then
+  if matches>0 then
     if exists(select from public.body_metrics where user_id=u and date=d and weight=w
         and smm=m and body_fat_pct=fat and fit_score=score) then result:='duplicate';
     elsif matches=1 then
@@ -91,25 +93,15 @@ begin
       if prev is null then
         update public.body_metrics set fit_score=score where user_id=u and id=found_id and fit_score is null;
         result:='supplemented';
-      else reason:='score'; end if;
-    else reason:='score'; end if;
-  elsif op='submit' and n>0 then reason:='same_day';
-  elsif op='submit' and d<>today then reason:='date';
+      else return '{"status":"score_conflict"}'; end if;
+    else return '{"status":"score_conflict"}'; end if;
   else
     insert into public.body_metrics(user_id,date,weight,smm,body_fat_pct,fit_score)
       values(u,d,w,m,fat,score) returning id into found_id;
     result:='saved';
   end if;
-  if reason is not null then
-    if op='accept' then raise exception 'edit existing score instead'; end if;
-    delete from inbody.pending where uid=u and created < now()-interval '30 days';
-    if (select count(*) from inbody.pending where uid=u)>=20 then return '{"status":"full"}'; end if;
-    insert into inbody.pending as q(uid,item,reason) values(u,item,reason) on conflict do nothing;
-    return '{"status":"review"}';
-  end if;
   if not exists(select from public.body_metrics where user_id=u and date=d and weight=w
     and smm=m and body_fat_pct=fat and fit_score=score) then raise exception 'write verification failed'; end if;
-  delete from inbody.pending q where uid=u and (q.item-'review')=(vars.item-'review');
   return jsonb_build_object('status',result);
 end $$;
 revoke all on function inbody.request(jsonb) from public, anon, authenticated;

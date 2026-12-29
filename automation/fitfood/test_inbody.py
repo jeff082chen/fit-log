@@ -34,7 +34,7 @@ class OCR(unittest.TestCase):
                 smm=26.1,
                 body_fat_pct=15.3,
                 fit_score=700,
-                review=False,
+                caution=False,
             ),
         )
 
@@ -45,7 +45,7 @@ class OCR(unittest.TestCase):
             T.replace("15.3", "153"),
             T + "\n25.4 — 27.0",
         ]:
-            self.assertTrue(ib.parse(V, t)["review"])
+            self.assertTrue(ib.parse(V, t)["caution"])
 
     def test_missing_labels_dates_units(self):
         for v in [
@@ -65,17 +65,17 @@ class OCR(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("FIT_OCR_LOCAL_IMAGE"), "optional Mac image")
     def test_real(self):
         a = ib.recognize(Path(os.environ["FIT_OCR_LOCAL_IMAGE"]).read_bytes())
-        self.assertFalse(a["review"])
+        self.assertFalse(a["caution"])
         self.assertLessEqual(dt.date.fromisoformat(a["date"]), dt.date.today())
 
-    def test_single_engine_requires_review(self):
+    def test_single_engine_requires_caution(self):
         s = (
             T.replace("61.5", "(kg)\n61.5")
             .replace("25.4", "(kg)\n25.4")
             .replace("15.1", "(%)\n15.1")
             + "\nInBody*"
         )
-        self.assertTrue(ib.single_engine(s)["review"])
+        self.assertTrue(ib.single_engine(s)["caution"])
         with self.assertRaises(ValueError):
             ib.single_engine(s.replace("kg", "lb"))
 
@@ -121,7 +121,7 @@ class OCR(unittest.TestCase):
         with self.assertRaises(ValueError):
             workflow("http://example.invalid")
 
-    def test_missing_arrow_retries_pixels_as_review_only(self):
+    def test_missing_arrow_retries_pixels_with_caution(self):
         import io
         import json
         from unittest.mock import patch
@@ -145,9 +145,9 @@ class OCR(unittest.TestCase):
             return CompletedProcess(cmd, 0, T.encode())
 
         with patch.object(ib.subprocess, "run", side_effect=read):
-            draft = ib.recognize(source.getvalue())
-        self.assertEqual(draft["smm"], 26.1)
-        self.assertTrue(draft["review"])
+            item = ib.recognize(source.getvalue())
+        self.assertEqual(item["smm"], 26.1)
+        self.assertTrue(item["caution"])
         self.assertEqual(len(set(widths)), 2)
 
     def test_bad_upload_distinguishes_nonimage_and_crop(self):

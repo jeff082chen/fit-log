@@ -53,7 +53,7 @@
 - `adapted`：適應期完成，所有組改用新重量（App 自動套用）。
 - `revert`：連續兩次新重量做不到下限，使用者確認退回原重量。
 
-**body_metrics**：`date`、`weight`（kg）、`body_fat_pct`（%）、`smm`（骨骼肌量 kg）。私有站另有選填 `fit_score`（InBody+ FitScore，整數 0–1000；空白是未記錄，不是 0）。匯出不含捷徑金鑰與待確認資料。
+**body_metrics**：`date`、`weight`（kg）、`body_fat_pct`（%）、`smm`（骨骼肌量 kg）。私有站另有選填 `fit_score`（InBody+ FitScore，整數 0–1000；空白是未記錄，不是 0）。主站及家人版匯入即寫入量測表，匯出不含捷徑金鑰。
 
 **food_logs**：一列＝一餐中的一項食物。`date`、`time`、`meal`（早餐／午餐／晚餐／點心／飲料／宵夜）、`item`、`amount`、`kcal`、`protein_g`、`fat_g`、`sat_fat_g`、`carbs_g`、`sugar_g`、`fiber_g`、`sodium_mg`（毫克）、`extra`（其他營養素，以及下段的 `origin`、`portion_confidence`）、`source`（標示／官方／估算，null＝未指定）、`note`、`client_id`（App 新增的列才有，用於離線重送去重）。
 
