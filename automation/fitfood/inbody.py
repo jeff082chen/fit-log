@@ -103,19 +103,32 @@ PAIR = re.compile(r"^\s*(\d{1,4}(?:\.\d)?)\s*[>→›—–➜\-]+\s*(\d{1,4}(?:
 LABELS = ["fitscore", "體重(kg)", "骨骼肌重(kg)", "體脂肪率(%)"]
 
 
+class ImportProblem(ValueError):
+    """Only fixed public messages: never include OCR, headers or image data."""
+
+
+FIELDS = ("FitScore", "體重", "骨骼肌重", "體脂肪率")
+
+
 def parse(lines, text):
     import unicodedata
 
     lines = [unicodedata.normalize("NFKC", x) for x in lines]
     tags = [x.replace(" ", "").lower() for x in lines]
     if not any("inbody+" in x for x in tags):
-        raise ValueError()
+        raise ImportProblem("看不清 InBody+ 標誌，請分享完整四圖，不要裁切。")
     idx = [next((i for i, s in enumerate(tags) if k in s), -1) for k in LABELS]
+    if -1 in idx:
+        raise ImportProblem(
+            f"讀不到「{FIELDS[idx.index(-1)]}」標題或單位。請用繁中、公斤的完整四圖。"
+        )
     if min(idx) < 1 or sorted(set(idx)) != idx:
-        raise ValueError()
+        raise ImportProblem(
+            "圖表順序不符，請使用 FitScore、體重、骨骼肌重、體脂肪率四圖。"
+        )
     dates = DATES.findall(" ".join(lines[: idx[0]]))
     if len(dates) != 2:
-        raise ValueError()
+        raise ImportProblem("讀不到完整的起訖日期，請保留圖片上方的日期。")
     start, end = [dt.datetime.strptime(x, "%Y/%m/%d").date() for x in dates]
     if end < start:
         raise ValueError()
@@ -127,7 +140,9 @@ def parse(lines, text):
     for lo, hi in zip(idx, idx[1:] + [len(lines)]):
         choices = pairs(lines[lo + 1 : hi])
         if len(choices) != 1:
-            raise ValueError()
+            raise ImportProblem(
+                f"看不清「{FIELDS[len(headers)]}」的起訖數值。請傳原圖，或在身體頁手動輸入。"
+            )
         headers.append(choices[0])
     a = values(end, headers)
     # Match both endpoints of each summary. Ignore graph extrema and the change badges.
@@ -153,6 +168,8 @@ def values(end, headers):
 
 
 def recognize(raw):
+    if not raw:
+        raise ImportProblem("沒有收到圖片，請從照片分享一張 InBody+ 四圖。")
     try:
         with Image.open(io.BytesIO(raw), formats=["PNG", "JPEG"]) as im:
             if (
@@ -160,18 +177,24 @@ def recognize(raw):
                 or max(im.size) > 6000
                 or getattr(im, "n_frames", 1) != 1
             ):
-                raise ValueError()
+                raise ImportProblem(
+                    "圖片過大或含多張影像。請一次傳一張，最長邊不超過 6000 像素、總計不超過 1200 萬像素。"
+                )
             pixels = ImageOps.exif_transpose(im).convert("RGB")
             if not (320 <= pixels.width and 1.6 < pixels.height / pixels.width < 4):
-                raise ValueError()
+                raise ImportProblem(
+                    "收到的圖片太小或比例不符，請傳完整直式四圖，不要裁切。"
+                )
             pixels.info.clear()
             buf = io.BytesIO()
             pixels.save(buf, format="PNG")
+    except ImportProblem:
+        raise
     except (Image.DecompressionBombError, OSError, SyntaxError, ValueError):
-        raise ValueError() from None
+        raise ImportProblem(
+            "無法開啟圖片。請從照片分享 PNG 或 JPEG，或在身體頁直接選檔。"
+        ) from None
     # Independent encodings; neither includes source metadata.
-    jpg = io.BytesIO()
-    pixels.save(jpg, format="JPEG", quality=97)
 
     def invoke(cmd, stream, timeout):
         cp = subprocess.run(
@@ -198,13 +221,44 @@ def recognize(raw):
         )
     except unavailable:
         text = ""
+
+    def vision(image, timeout):
+        jpg = io.BytesIO()
+        image.save(jpg, format="JPEG", quality=97)
+        return json.loads(invoke([str(VISION)], jpg, timeout))
+
     try:
-        lines = json.loads(invoke([str(VISION)], jpg, 28))
+        lines = vision(pixels, 28)
     except unavailable:
         if not text:
             raise
-        return single_engine(text)
-    return parse(lines, text)
+        try:
+            return single_engine(text)
+        except ValueError:
+            raise ImportProblem("本機辨識暫時無法完成，請稍後再傳。") from None
+    try:
+        return parse(lines, text)
+    except ValueError as original:
+        # At some scales Vision merges the two endpoints across the arrow.
+        # Re-read the pixels, never split a merged number or mix fields from passes.
+        for height in (2048, 2560):
+            if height == pixels.height:
+                continue
+            resized = pixels.resize(
+                (round(pixels.width * height / pixels.height), height),
+                Image.Resampling.LANCZOS,
+            )
+            try:
+                return parse(vision(resized, 6), text) | {"review": True}
+            except unavailable:
+                break
+            except ValueError:
+                continue
+        if isinstance(original, ImportProblem):
+            raise
+        raise ImportProblem(
+            "起訖日期或數值未通過檢查。請核對量測日期及單位，或在身體頁手動輸入。"
+        ) from None
 
 
 def single_engine(text):
@@ -314,6 +368,8 @@ async def endpoint(req, owner, origins):
             msg,
             status=status,
         )
+    except ImportProblem as error:
+        return reply(422, str(error))
     except OverflowError:
         return reply(413, "圖片限 10 MB 以內")
     except (KeyError, TypeError, ValueError, AttributeError):

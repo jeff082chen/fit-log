@@ -120,3 +120,47 @@ class OCR(unittest.TestCase):
         self.assertIn(post["UUID"], str(receipt["Text"]))
         with self.assertRaises(ValueError):
             workflow("http://example.invalid")
+
+    def test_missing_arrow_retries_pixels_as_review_only(self):
+        import io
+        import json
+        from unittest.mock import patch
+        from PIL import Image
+        from subprocess import CompletedProcess
+
+        source = io.BytesIO()
+        Image.new("RGB", (720, 1920), "white").save(source, "PNG")
+        widths = []
+
+        def read(cmd, **kw):
+            if cmd[0] == str(ib.VISION):
+                with Image.open(io.BytesIO(kw["input"])) as image:
+                    widths.append(image.width)
+                rows = (
+                    [x.replace("25.4→26.1", "25.426.1") for x in V]
+                    if len(widths) == 1
+                    else V
+                )
+                return CompletedProcess(cmd, 0, json.dumps(rows).encode())
+            return CompletedProcess(cmd, 0, T.encode())
+
+        with patch.object(ib.subprocess, "run", side_effect=read):
+            draft = ib.recognize(source.getvalue())
+        self.assertEqual(draft["smm"], 26.1)
+        self.assertTrue(draft["review"])
+        self.assertEqual(len(set(widths)), 2)
+
+    def test_bad_upload_distinguishes_nonimage_and_crop(self):
+        import io
+        from PIL import Image
+
+        with self.assertRaisesRegex(ValueError, "PNG"):
+            ib.recognize(b"not a PNG")
+        raw = io.BytesIO()
+        Image.new("RGB", (500, 500)).save(raw, "PNG")
+        with self.assertRaisesRegex(ValueError, "完整"):
+            ib.recognize(raw.getvalue())
+
+    def test_unreadable_field_names_no_raw_values(self):
+        with self.assertRaisesRegex(ValueError, "骨骼肌"):
+            ib.parse([x.replace("25.4→26.1", "25.426.1") for x in V], T)
