@@ -1,4 +1,4 @@
-"""Owner-only Fit Log API. Single process, loopback, same-origin reverse proxy."""
+"""Account-scoped Fit Log API. Single process, loopback, same-origin reverse proxy."""
 
 import base64, hashlib, io, json, os, secrets, subprocess, sys, time, uuid, threading, sqlite3, datetime as dt, zoneinfo, tempfile
 from pathlib import Path
@@ -147,7 +147,11 @@ def process(ask, plan, key, target=None):
             patches.append(patch)
             preview.append(dict(before=old, after=after))
         token = secrets.token_urlsafe(32)
-        pending[token] = (time.monotonic() + 600, originals, patches)
+        pending[food.account.get(), token] = (
+            time.monotonic() + 600,
+            originals,
+            patches,
+        )
         return dict(action=action, day=day, message=msg, token=token, edits=preview)
     if action == "add":
         require(
@@ -201,7 +205,7 @@ def process(ask, plan, key, target=None):
     after = {**old, **rows[0]} if rows else None
     require(after != old, "內容沒有變更")
     token = secrets.token_urlsafe(32)
-    pending[token] = (time.monotonic() + 600, old, rows)
+    pending[food.account.get(), token] = (time.monotonic() + 600, old, rows)
     return dict(
         action=action, message=msg, token=token, before=old, after=after, day=day
     )
@@ -222,6 +226,7 @@ def matches(saved, values):
 
 def confirm(token):
     prune()
+    token = (food.account.get(), token)
     require(token in pending, "確認已失效，請重新查詢")
     _, old, rows = pending.pop(token)
     if isinstance(old, list):
@@ -302,7 +307,7 @@ def worker(data):
         )
         p = subprocess.run(
             [sys.executable, str(HERE / "webworker.py")],
-            input=json.dumps(data),
+            input=json.dumps({**data, "_verified_account": food.account.get()}),
             text=True,
             capture_output=True,
             env=env,
@@ -335,9 +340,11 @@ def owner(auth):
         timeout=4,
         trust_env=False,
     )
-    return res.status_code == 200 and str(uuid.UUID(res.json()["id"])) == food.run(
-        "SELECT user_id FROM public.settings"
-    )
+    if res.status_code != 200:
+        return None
+    uid = str(uuid.UUID(res.json()["id"]))
+    with food.scope(uid):
+        return uid if food.run("SELECT user_id FROM public.settings") == uid else None
 
 
 def ask(data, key):
@@ -409,7 +416,12 @@ def ask(data, key):
 
 
 def submit(path, data):
-    key = str(uuid.UUID(data["key"]))
+    request_id = uuid.UUID(data["key"])
+    key = (
+        str(uuid.uuid5(uuid.UUID(food.account.get()), str(request_id)))
+        if food.account.get()
+        else str(request_id)
+    )
     now = time.time()
     if not lock.acquire(blocking=False):
         raise Reject("正在處理另一則請求，請稍後再試")
@@ -450,26 +462,56 @@ def response(status, **kwargs):
     )
 
 
+def garmin_action(uid, data):
+    # Same interpreter for web enrollment and the scheduled reader, same lock.
+    runtime = Path.home() / ".local/share/webmaster"
+    result = subprocess.run(
+        [
+            str(runtime / "envs/garmin/bin/python"),
+            "-B",
+            str(runtime / "garmin-runtime/garmin_local.py"),
+            "--web",
+        ],
+        input=json.dumps([uid, data]),
+        text=True,
+        capture_output=True,
+        timeout=145,
+    )
+    if result.returncode:
+        raise Reject("無法確認 Garmin 設定，請核對金鑰與帳號")
+    status = json.loads(result.stdout)
+    return {k: status[k] for k in ("enabled", "failed", "last_ok")}
+
+
 async def endpoint(req):
     try:
         if req.headers.get("origin") not in ORIGINS and (
             req.method == "POST" or "origin" in req.headers
         ):
             return response(403)
-        if not await asyncio.to_thread(owner, req.headers.get("authorization", "")):
+        uid = await asyncio.to_thread(owner, req.headers.get("authorization", ""))
+        if not uid:
             return response(401)
+        device = req.url.path == BASE + "garmin"
         if req.method == "GET":
+            if device:
+                return response(
+                    200, **await asyncio.to_thread(garmin_action, uid, None)
+                )
             return response(200, **await asyncio.to_thread(ready))
         if req.headers.get("content-type") != "application/json":
             return response(415)
         raw = bytearray()
         async for part in req.stream():
-            if len(raw) + len(part) > 13000000:
+            if len(raw) + len(part) > (4096 if device else 13000000):
                 return response(413)
             raw.extend(part)
         data = json.loads(raw)
         require(isinstance(data, dict))
-        res = await asyncio.to_thread(submit, req.url.path.split("/")[-1], data)
+        if device:
+            return response(200, **await asyncio.to_thread(garmin_action, uid, data))
+        with food.scope(uid):
+            res = await asyncio.to_thread(submit, req.url.path.split("/")[-1], data)
         return response(200, **res)
     except Reject as e:
         return response(409, error=str(e))
@@ -481,6 +523,7 @@ async def endpoint(req):
 
 app = Starlette(
     routes=[
+        Route(BASE + "garmin", endpoint, methods=["GET", "POST"]),
         Route(BASE + "capabilities", endpoint, methods=["GET"]),
         Route(BASE + "ask", endpoint, methods=["POST"]),
         Route(BASE + "confirm", endpoint, methods=["POST"]),

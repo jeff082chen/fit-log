@@ -561,7 +561,7 @@ def questions(qs):
         raise ValueError("duplicate questions")
 
 
-def validate(note):
+def validate(note, groups=GROUPS, fields=FIELDS):
     if not isinstance(note, dict) or set(note) != set(
         "title summary groups findings limits review actions".split()
     ):
@@ -573,7 +573,7 @@ def validate(note):
         ("review", 550),
     ]:
         text(note[name], limit)
-    if not isinstance(note["groups"], dict) or set(note["groups"]) != set(GROUPS):
+    if not isinstance(note["groups"], dict) or set(note["groups"]) != set(groups):
         raise ValueError("missing group")
     for x in note["groups"].values():
         text(x, 140)
@@ -603,7 +603,7 @@ def validate(note):
         if (
             not isinstance(keys, list)
             or not 1 <= len(keys) <= 6
-            or not all(isinstance(k, str) and k in FIELDS for k in keys)
+            or not all(isinstance(k, str) and k in fields for k in keys)
             or len(set(keys)) != len(keys)
         ):
             raise ValueError("unknown metric")

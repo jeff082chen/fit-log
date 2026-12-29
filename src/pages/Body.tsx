@@ -1,7 +1,8 @@
+import { Family } from '../app/audience'
 import { Scene } from '../ui/Scenes'
 // 身體：新增／修改量測、目前數值與變化、趨勢圖、紀錄列表
 
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { deleteBody, saveBody, today as todayStr } from '../app/actions'
 import { useDB, useStore } from '../app/data'
 import { analyzeBody, type BodyRow } from '../domain/body'
@@ -19,6 +20,7 @@ const RANGES = [
 type Key = 'weight' | 'smm' | 'body_fat_pct' | 'ffmi'
 
 export default function Body() {
+  const family = useContext(Family)
   const db = useDB()
   const today = todayStr()
   const { height_cm, birth_date } = db.settings
@@ -60,7 +62,7 @@ export default function Body() {
         </section>
       ) : (
         <section className="card">
-          <p className="muted">還沒有量測紀錄。體重也會用來計算自重動作的有效負重。</p>
+          <p className="muted">還沒有量測紀錄。{family ? '新增第一筆，就能在這裡追蹤變化。' : '體重也會用來計算自重動作的有效負重。'}</p>
         </section>
       )}
 

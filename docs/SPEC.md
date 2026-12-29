@@ -4,6 +4,10 @@
 > 需求與決策理由見 [REQUIREMENTS.md](REQUIREMENTS.md)；資料欄位的逐一說明見 [DATA_GUIDE.md](DATA_GUIDE.md)。
 > 本文件描述 `main` 分支的程式碼。程式碼、`supabase/schema.sql` 與本文件不一致時，以程式碼與 schema 為準，並修正本文件。
 
+## 家人版（同源私有部署）
+
+`#family` 是登入入口而非權限。GoTrue 驗證後 `fit_is_family()` 依 `biweekly.primary_owner` 固定的主帳號判別，家人使用原有 Body、Nutrition、Health 與簡化 Settings；不啟動 Cycle 或角色。訓練表加限制型 RLS，快取分帳號。兩版共用站內飲食 API 與 Garmin 設定，金鑰不寫入前端儲存或 Postgres。家人雙週報使用 `household` 佇列、專用資料庫角色、同一份 v2 指標與問答元件，僅取本人有值的項目；以下完整訓練與七組分析為主版規格。詳見[部署契約](../automation/FAMILY.md)。
+
 ## 1. 架構
 
 | 項目 | 內容 |

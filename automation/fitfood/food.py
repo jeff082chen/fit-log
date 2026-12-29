@@ -1,10 +1,27 @@
 import subprocess,json,datetime as dt,zoneinfo,math
 from typing import Literal
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+DB='webmaster-fitdb-1'
+account=ContextVar('verified_user',default=None)
+
+@contextmanager
+def scope(uid):
+    token=account.set(str(uuid.UUID(uid)))
+    try: yield
+    finally: account.reset(token)
+
 nums='kcal protein_g fat_g sat_fat_g carbs_g sugar_g fiber_g sodium_mg'.split()
 fields=set(nums+'meal note time item amount source extra'.split())
 def run(sql):
-    p=subprocess.run(['/usr/local/bin/docker','exec','-i','webmaster-fitdb-1','psql','-XqAt','-v','ON_ERROR_STOP=1','-U','nutrition_agent','-d','postgres'],input="SET statement_timeout='6s';\n"+sql+';\n',capture_output=True,text=True,timeout=15)
+    # The nutrition MCP never inherits the website role.
+    role='nutrition_agent'
+    if account.get():
+        role='fit_web_meals'
+        sql=f"SET fit.account='{account.get()}';\n"+sql
+    p=subprocess.run(['/usr/local/bin/docker','exec','-i',DB,'psql','-XqAt','-v','ON_ERROR_STOP=1','-U',role,'-d','postgres'],input="SET statement_timeout='6s';\n"+sql+';\n',capture_output=True,text=True,timeout=15)
     if p.returncode:raise RuntimeError('資料庫未確認成功；先按日期重新查詢，勿直接重送')
     return p.stdout.strip()
 def dateval(x):return dt.date.fromisoformat(x)

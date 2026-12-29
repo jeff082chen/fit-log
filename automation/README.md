@@ -1,6 +1,6 @@
 # 版本化指示與手動部署
 
-本目錄沒有 watcher、定時同步、git hook 或自動套用。`jobs.json` 是 Asia/Taipei 觸發時間、模型、交付、腳本與檔案組合的正本。Job key：renew, garmin, report。在 repo 根目錄執行：
+本目錄沒有 watcher、定時同步、git hook 或自動套用。`jobs.json` 是 Asia/Taipei 觸發時間、模型、交付、腳本與檔案組合的正本。Job key：renew, garmin, report, family。家人版請先讀 [FAMILY.md](FAMILY.md)。在 repo 根目錄執行：
 
 ```sh
 python3 automation/check.py                        # 不連線，檢查規格與組合
@@ -24,7 +24,7 @@ python3 automation/verify_live.py
 
 ## Fit Log 特例
 
-- `garmin` 是 script-only，不貼 prompt；本機私有執行目錄 `~/.local/share/webmaster/garmin-runtime/` 放 `garmin/{garmin,garmin_local}.py`，使用 `automation/recovery/setup-envs.sh` 建立的專用環境與鑰匙圈。測試 `cd automation/garmin && ~/.local/share/webmaster/envs/garmin/bin/python -B garmin_local.py --dry-run`。`garmin-daily.sh` 與 `garmin-renew-2027.py` 手動複製至 `~/.hermes/profiles/webmaster/scripts/`。`renew` 是私人金鑰提醒，無 Supabase 版；換金鑰另改一次性日期、檔名和指示。提醒發出後請移除或換新日期；比對器會提示舊排程失效。
+- `garmin` 是 script-only，不貼 prompt；本機私有執行目錄 `~/.local/share/webmaster/garmin-runtime/` 放 `garmin/{garmin,garmin_local,keyring_mac}.py`，使用 `automation/recovery/setup-envs.sh` 建立的專用環境與鑰匙圈。測試 `cd automation/garmin && ~/.local/share/webmaster/envs/garmin/bin/python -B garmin_local.py --dry-run`。`garmin-daily.sh` 與 `garmin-renew-2027.py` 手動複製至 `~/.hermes/profiles/webmaster/scripts/`。`renew` 是私人金鑰提醒，無 Supabase 版；換金鑰另改一次性日期、檔名和指示。提醒發出後請移除或換新日期；比對器會提示舊排程失效。
 - `report` 使用 `supabase/schema.sql` 的 security_invoker view 定義展開本人限定查詢。`python3 automation/check_report.py` 用本機 fit_report 唯讀 EXPLAIN，不寫資料。
 - `python3 automation/render.py nutrition local` 產生完整飲食 Skill；比對後手動貼到 `~/.hermes/profiles/nutrition/skills/fit-log-food/SKILL.md`，開新對話；雲端用 `nutrition supabase`。修改共用規則後 `python3 automation/meal_prompt.py --write` 重建網站的 `src/domain/meal-prompt.txt`，不要手改產物。再跑 `npm test`、`npm run typecheck` 並個別建置網站。工作流只測試、建置，不部署 Pages。
 - `fitfood/` 的 `food.py`、`tfda.py`、`test_food.py`、`test_tfda.py` 手動複製至 `~/.local/share/webmaster/food/`，以同層 `foodenv` 安裝 requirements，stdio 入口 `food.py`，只給 nutrition 使用 `meals`、`composition`。更改工具後在該 Profile 重載 MCP 並開新對話。測試 `foodenv/bin/python food/test_food.py` 使用測試日期與回滾，序號可能遞增；`foodenv/bin/python food/test_tfda.py` 只讀公開資料。
@@ -33,8 +33,8 @@ python3 automation/verify_live.py
 ## Fit Log 網站飲食助理（僅本機，手動發布）
 
 - `src/pages/MealAssistant.tsx` 只在同源 Supabase 登入、`GET /api/nutrition/capabilities` 回應已支援的 JSON 後顯示入口。不往 GitHub Pages 或第三方送出登入權杖。離線時保留原本的手動操作。
-- `fitfood/webapi.py` 是單程序 API，監聽 `127.0.0.1:18762`，由本機 `8082` 的 GoTrue `/auth/v1/user` 驗證 Bearer，帳號須等於 `nutrition_agent` RLS 下唯一的設定擁有者。限定 `FIT_ORIGINS`（逗號分隔完整來源，沒有尾端斜線），不開跨域。僅限單一使用者部署。`nutrition.caddy` 放入既有 Fit Log site block，保留 Host 限制。反向代理須能從 Docker Desktop 經 `host.docker.internal` 連到 loopback，不能直接公開 API。
-- `POST /api/nutrition/ask` 每次建立全新 Hermes AIAgent 子程序，使用 nutrition profile 模型、固定偏好與已部署 Skill，僅提供受限讀帳、食材資料與公開商品搜尋工具；網頁契約 `web-rules.md` 不另訂營養估算準則。照片重新編碼後透過 stdin 傳入，送至模型，不另存相簿。模型無寫入工具，伺服器共用 `food.py` 驗證並寫入。query 禁止寫入，log 可直接新增。修改、刪除需 `/confirm` 的一次性確認碼（記憶體有效 10 分鐘，重啟失效），資料變動時拒絕套用。請求 ID 本機保留 30 天防重送；結果不明先同步查帳。
+- `fitfood/webapi.py` 是單程序 API，監聽 `127.0.0.1:18762`，由本機 `8082` 的 GoTrue `/auth/v1/user` 驗證 Bearer，以已驗證 UUID 限定 `fit_web_meals`；`nutrition_agent` 留給主帳號 MCP。限定 `FIT_ORIGINS`（逗號分隔完整來源，沒有尾端斜線），不開跨域。`nutrition.caddy` 放入既有 Fit Log site block，保留 Host 限制。反向代理須能從 Docker Desktop 經 `host.docker.internal` 連到 loopback，不能直接公開 API。
+- `POST /api/nutrition/ask` 每次建立全新 Hermes AIAgent 子程序，使用 nutrition profile 模型與已部署 Skill（主帳號另用個人偏好），僅提供受限讀帳、食材資料與公開商品搜尋工具；網頁契約 `web-rules.md` 不另訂營養估算準則。照片重新編碼後透過 stdin 傳入，送至模型，不另存相簿。模型無寫入工具，伺服器共用 `food.py` 驗證並寫入。query 禁止寫入，log 可直接新增。修改、刪除需 `/confirm` 的一次性確認碼（記憶體有效 10 分鐘，重啟失效），資料變動時拒絕套用。請求 ID 本機保留 30 天防重送；結果不明先同步查帳。
 - `capabilities.selection` 表示支援勾選。`record_ids` 限 `adjust`／`query`，與 `record_id` 互斥，限同日 1–40 筆；API 由原帳本產生 `targets`，worker 在此模式只回傳已選資料。預覽重新核對選取範圍與原值。`add` 一次最多 40 筆且序列化資料上限 50,000 bytes；成功收據不沿用模型的 `message`。逾時、回讀失敗或同步異常先核帳。模型未獲寫入權。
 - 「剩食或更正」使用 `adjust`，不能新增、刪除。多筆提案 `batch_edit`（亦可由支援 `batch_preview` 的 `log` 發起）限所選日與指定餐別，須逐一比對 worker 實際讀到的原列。`edits` 含 2–40 個不同的 `record_id`、`changes` 與選填 `ratio`；若提供比例，API 按原值縮放已知營養素。只能確認伺服器保留的提案，不能在確認時改寫欄位。`food.edit_many` 使用單一 PostgreSQL 交易鎖定並核對所有快照；衝突或資料庫拒絕時不會部分更新。單筆刪除、唯讀查詢與 MCP 原有契約不變。
 - 用 Hermes App 內建 Python（需 Hermes runtime、Starlette、uvicorn、httpx、Pillow）執行 `automation/fitfood/test_web.py`，會自建並清掉斷網的臨時 PostgreSQL 容器，與正式資料庫分開。另跑 `npm test`、`npm run typecheck` 和本機版建置；確認 PWA 產物未帶入雲端專案 ID。

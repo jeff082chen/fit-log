@@ -29,7 +29,6 @@ REQUIRED = [
     "food/food.py",
     "garmin-runtime/garmin_local.py",
     "tfda20.json",
-    "garmin.binding",
     "ai-usage/index.html",
     "ai-usage/usage.py",
     "fit-api-state/requests.db",
@@ -161,12 +160,16 @@ def paths():
         "fit-api-state/requests.db",
         "food",
         "garmin-runtime",
-        "garmin.binding",
         "tfda20.json",
         "ai-usage",
         "ops/sources",
     ]:
         yield W / n
+    for folder in ("family-runtime", "family-state"):
+        if (W / folder).is_dir():
+            yield W / folder
+    if (W / "garmin.binding").is_file():
+        yield W / "garmin.binding"
     for mask in ("*.sh", "*.py"):
         yield from (W / "ops").glob(mask)
     for n in AGENTS:

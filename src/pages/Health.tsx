@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Family } from '../app/audience'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useDB } from '../app/data'
 import { supabase } from '../data/supabase'
 import { addDays } from '../domain/nutrition'
@@ -74,6 +75,7 @@ function Overview() {
   const [selected, setSelected] = useState('')
   const [talk, setTalk] = useState(false)
   const scenes = useScenes()
+  const family = useContext(Family)
   const token = useRef(0)
   const refresh = useCallback(async () => {
     const seq = ++token.current
@@ -256,7 +258,7 @@ function Overview() {
       {!days?.length && !busy && !error && (
         <section className="card">
           <b>還沒有匯入健康紀錄</b>
-          <span className="muted small">首次同步後就會出現趨勢。也可以先選取 Garmin 匯出檔。</span>
+          <span className="muted small">請在設定填入 Garmin 金鑰以啟用同步，也可以手動匯入 Garmin 匯出檔。</span>
           <button className="ghost" onClick={() => setUpload(true)}>
             選取匯出檔
           </button>
@@ -283,7 +285,7 @@ function Overview() {
         <div className="health-chart-title">
           <h2>{metrics[metric][0]}趨勢</h2>
           <span>
-            <i /> 有訓練　— 缺值
+            {!family && <><i /> 有訓練　</>}— 缺值
           </span>
         </div>
         <div

@@ -3,11 +3,9 @@
 # dependencies = ["psycopg[binary]==3.3.10"]
 # ///
 """Garmin Connect Personal API -> local Fit Log. Dry run unless --apply."""
-import os, sys, math, json, uuid, argparse, subprocess, http.client
+import os, sys, math, json, uuid, argparse, http.client
 from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
-import psycopg
-from psycopg.types.json import Jsonb
 
 def today():
     return datetime.now(ZoneInfo('Asia/Taipei')).date()
@@ -26,8 +24,9 @@ def request(path, auth, method='GET'):
     finally:
         conn.close()
 
-def client():
-    key=subprocess.check_output(['security','find-generic-password','-s','webmaster.garmin','-a','personal','-w'],text=True).strip()
+def client(key):
+    if not isinstance(key,str) or not 1<=len(key)<=2048 or not all(32<ord(c)<127 for c in key):
+        raise ValueError('invalid API key')
     result=request('/personalapitoken-service/personal-api/personal-api-key/token','ApiKey '+key,'POST')
     token=result if isinstance(result,str) else result.get('access_token') or result.get('accessToken')
     if not isinstance(token,str) or not token: raise ValueError('token format')
@@ -71,6 +70,7 @@ def rows(daily,sleep,hrv,profile,a,b):
     return [out[k] for k in sorted(out)]
 
 def sync(c,uid,profile,fetch,apply):
+    from psycopg.types.json import Jsonb
     end=today()-timedelta(days=1); floor=date(2026,12,1)
     if not c.execute('select 1 from public.settings where user_id=%s',(uid,)).fetchone(): raise ValueError('Fit Log account')
     good={r[0] for r in c.execute('select date from garmin.daily where user_id=%s and date between %s and %s and day_ok',(uid,end-timedelta(days=13),end))}
@@ -94,12 +94,13 @@ def sync(c,uid,profile,fetch,apply):
     return count
 
 if __name__=='__main__':
+    import psycopg
     p=argparse.ArgumentParser();p.add_argument('--apply',action='store_true');args=p.parse_args()
     try:
         uid=uuid.UUID(os.environ['FIT_LOG_USER_ID']); profile=os.environ['GARMIN_PROFILE_ID']
         if not profile.isdigit(): raise ValueError('invalid profile')
         with psycopg.connect(host='127.0.0.1',hostaddr='127.0.0.1',port=int(os.environ['FIT_DB_PORT']),dbname='postgres',user='garmin_sync',connect_timeout=5) as c:
-            n=sync(c,uid,profile,client(),args.apply)
+            n=sync(c,uid,profile,client(sys.stdin.readline().strip()),args.apply)
         print('verified' if args.apply else 'dry-run',n,'days')
     except Exception as exc:
         sys.exit('sync failed: '+(str(exc) if type(exc) is RuntimeError else type(exc).__name__))

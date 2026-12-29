@@ -1,9 +1,9 @@
 import { Scene, SceneSwitch, Wordmark } from '../ui/Scenes'
 import { useState } from 'react'
-import { supabase } from '../data/supabase'
+import { supabase, SUPABASE_URL } from '../data/supabase'
 
-// 目前只有一位使用者，不提供註冊（Supabase 也已關閉新帳號註冊）。
-export default function Login() {
+// 帳號由管理者建立，不提供註冊（Supabase 也已關閉新帳號註冊）。
+export default function Login({ family = false }: { family?: boolean }) {
   const [email, setEmail] = useState('')
   const [pw, setPw] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
@@ -20,20 +20,49 @@ export default function Login() {
 
   return (
     <div className="login">
-      <Scene pose="綁馬尾" className="login-scene" /><h1><Wordmark /></h1>
-      <p className="muted">重訓、身體組成與飲食紀錄</p>
+      <Scene pose="綁馬尾" className="login-scene" />
+      <h1>
+        <Wordmark />
+      </h1>
+      <p className="muted">{family ? '家人版 · 身體量測、飲食紀錄與健康概覽' : '重訓、身體組成與飲食紀錄'}</p>
+      {family && (
+        <small className="muted">
+          飲食辨識和雙週報共用管理者的 AI 服務。送出的照片、個人統計和問答會依用途交給 Anthropic
+          處理。請用自己的帳號登入。
+        </small>
+      )}
       <form onSubmit={submit} className="card">
         <label>
           Email
-          <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <input
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
         </label>
         <label>
           密碼
-          <input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
+          <input
+            type="password"
+            autoComplete="current-password"
+            value={pw}
+            onChange={(e) => setPw(e.target.value)}
+            required
+          />
         </label>
-        <button className="primary" disabled={busy}>{busy ? '登入中…' : '登入'}</button>
+        <button className="primary" disabled={busy}>
+          {busy ? '登入中…' : '登入'}
+        </button>
         {msg && <p className="error">{msg}</p>}
-      </form><SceneSwitch />
+      </form>
+      {!family && <SceneSwitch />}
+      {new URL(SUPABASE_URL).origin === location.origin && (
+        <a className="small" href={family ? '#' : '#family'}>
+          {family ? '主帳號登入' : '家人版登入'}
+        </a>
+      )}
     </div>
   )
 }

@@ -15,9 +15,9 @@ def render(job,env):
         spec=config[job]
         return '\n\n'.join(load(p) for p in spec['rules']+spec[env])+'\n'
     spec=next(x for x in config['jobs'] if x['key']==job)
-    if job=='renew' and env!='local':raise ValueError('local key reminder only')
+    if job in ('renew','family') and env!='local':raise ValueError('local only')
     parts=[load(p) for p in spec['rules']+spec[env]]
-    if env=='local' and job not in ('renew','garmin'):parts.insert(0,load('automation/runner.md'))
+    if env=='local' and job not in ('renew','garmin','family'):parts.insert(0,load('automation/runner.md'))
     for p in spec['sql']:
         text=load(p)
         if env=='local' and job=='report':

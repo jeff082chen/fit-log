@@ -1,7 +1,9 @@
+import { Family } from '../app/audience'
+import GarminKey from './GarminKey'
 import { SceneSwitch } from "../ui/Scenes"
 // 設定：課表、類別、Cycle、個人資料、飲食目標、進步規則、匯出與還原、同步與帳號
 
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import {
   addRoutineItem,
   createCategory,
@@ -30,6 +32,15 @@ import { ExercisePicker } from './Workout'
 export default function Settings({ email }: { email: string }) {
   const db = useDB()
   const [routine, setRoutine] = useState<string | null>(null)
+  const family = useContext(Family)
+  if (family) return (
+    <div className="page">
+      <Profile db={db} />
+      <Targets db={db} />
+      <GarminKey />
+      <Account email={email} />
+    </div>
+  )
   return (
     <div className="page">
       <section className="card scene-settings"><SceneSwitch /><p className="small muted">偏好儲存在這個瀏覽器。關閉後所有頁面都會隱藏角色，保留訓練與紀錄功能。</p></section>
@@ -38,6 +49,7 @@ export default function Settings({ email }: { email: string }) {
       <Categories db={db} />
       <Profile db={db} />
       <Targets db={db} />
+      <GarminKey />
       <Rules db={db} />
       <DataCard />
       <Account email={email} />
@@ -473,11 +485,13 @@ function DataCard() {
 // ---------- 同步與帳號 ----------
 
 function Account({ email }: { email: string }) {
+  const family = useContext(Family)
   const store = useStore()
   const status = useStatus()
   const signOut = async () => {
     if (status.pending && !confirm(`還有 ${status.pending} 筆修改沒有同步，登出會遺失。確定登出？`)) return
     await store.reset()
+    if (family) location.hash = 'family'
     await supabase.auth.signOut()
   }
   return (

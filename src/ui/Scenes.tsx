@@ -1,4 +1,5 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Family } from '../app/audience'
+import { useContext, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { FoodLog } from '../domain/nutrition'
 
 // Keep this synchronous: the login screen and a cold offline launch must honor "off" on the very first render.
@@ -19,7 +20,10 @@ function subscribe(listener: () => void) {
     window.removeEventListener('fitlog:scenes', listener)
   }
 }
-export const useScenes = () => useSyncExternalStore(subscribe, readScenes)
+export function useScenes() {
+  const enabled = useSyncExternalStore(subscribe, readScenes)
+  return !useContext(Family) && enabled
+}
 export function SceneSwitch() {
   const on = useScenes()
   const toggle = () => {

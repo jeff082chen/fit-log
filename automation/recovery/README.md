@@ -39,7 +39,7 @@ bash fit-log/automation/recovery/restore-db.sh "$SNAP" "$KEY" "$W/stage" webmast
 
 先檢查 Auth 帳數、業務表、角色與 RLS。切換時停用舊機寫入，使用最新一致的快照。**新機空目錄**才把 `$W` 移至 `~/.local/share/webmaster`、將程式碼置於 `~/Desktop/webmaster`；已有檔案請逐項比對，不整包覆蓋。設定檔、金鑰、暫存和資料庫均僅本人可讀。另將私鑰安全安裝為 `ops/backup.key`（0600）；保留離線副本。
 
-1. 先執行 `bash ops/setup-envs.sh`（見末節），重新建立 `foodenv`：在正式維運根目錄執行 `uv venv --python 3.12 foodenv`、`uv pip sync --python foodenv/bin/python ops/sources/food.lock`。重新設定 Garmin 鑰匙圈及帳號綁定，啟動兩個資料庫後才在 `garmin-runtime` 執行 `../envs/garmin/bin/python -B garmin_local.py --dry-run`。核對 Hermes Python、飲食 API 和 LaunchAgent 的絕對路徑。
+1. 先執行 `bash ops/setup-envs.sh`（見末節），重新建立 `foodenv`：在正式維運根目錄執行 `uv venv --python 3.12 foodenv`、`uv pip sync --python foodenv/bin/python ops/sources/food.lock`。保留既有 Garmin 綁定與 household 私表，主帳號及家人各自於前端重新填入金鑰（見 [家人版部署](../FAMILY.md)），啟動兩個資料庫後才在 `garmin-runtime` 執行 `../envs/garmin/bin/python -B garmin_local.py --dry-run`。核對 Hermes Python、飲食 API 和 LaunchAgent 的絕對路徑。
 2. 在 Gateway 停止時，檢查 `$R/.hermes` 中三個 profile 的設定、Skills、記憶、SQLite、腳本、排程與用量。先備份新機既有狀態，勿將舊 WAL/SHM 混入還原的 SQLite。校正路徑、帳號、模型。重新設定 Anthropic、Codex、Portal、Mobile 及其他授權。已還原的狀態和 plist 可能含私人資料，不要公開。已過期的一次性工作、補跑與私人提醒先逐一核對。
 3. 重新授權兩個 Tailscale 節點。核對 Caddy Host、允許來源、登入回呼及三個網站端口。檢查 `$R/Library/LaunchAgents` 設定，先 `plutil -lint`；Hermes 自身服務以新機安裝版本為準。確認原卷存在後在正式 `stage` 目錄 `docker compose up -d --wait`。再逐項安裝、載入已審核的 LaunchAgent，勿載入重複標籤。先驗證回環、私網 TLS、匿名拒絕、登入、唯讀查詢及備份，再開啟排程。不要讓新舊兩機同時寫入。
 

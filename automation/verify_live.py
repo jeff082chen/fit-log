@@ -30,6 +30,7 @@ if 'nutrition' in config:
         check('fit-api/'+name,(store/'fit-api'/name).is_file() and (store/'fit-api'/name).read_bytes()==(root/'automation/fitfood'/name).read_bytes())
     check('nutrition skill',render('nutrition','local')==(base/'nutrition/skills/fit-log-food/SKILL.md').read_text())
     for name in ['food.py','tfda.py','test_food.py','test_tfda.py']:same('automation/fitfood/'+name,store/'food'/name)
-    for name in ['garmin.py','garmin_local.py']:same('automation/garmin/'+name,store/'garmin-runtime'/name)
+    for name in ['garmin.py','garmin_local.py','keyring_mac.py']:same('automation/garmin/'+name,store/'garmin-runtime'/name)
+    for name in ['family_report.py', 'biweekly.py', 'render.py', 'jobs.json', 'family-report.md']:same('automation/'+name,store/'family-runtime/automation'/name)
 if errors:sys.exit('DIFF: '+', '.join(errors))
 print('MATCH',root.name)

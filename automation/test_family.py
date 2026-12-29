@@ -1,0 +1,282 @@
+"""Integration on an ephemeral, networkless PostgreSQL. No real keys or model calls."""
+
+import json
+import sys
+import subprocess
+import time
+import unittest
+from pathlib import Path
+from uuid import uuid4
+from unittest.mock import patch
+from tempfile import TemporaryDirectory
+import biweekly as b
+import family_report as f
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "automation" / x) for x in ["fitfood", "garmin"]]
+import food
+import garmin_local as g
+
+
+class Family(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        name = "fit-family-" + uuid4().hex[:12]
+        ident = subprocess.check_output(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "-d",
+                "--network",
+                "none",
+                "--name",
+                name,
+                "--tmpfs",
+                "/var/lib/postgresql/data",
+                "-e",
+                "POSTGRES_HOST_AUTH_METHOD=trust",
+                "postgres:17.12-alpine",
+            ],
+            text=True,
+        ).strip()
+        cls.addClassCleanup(
+            subprocess.run, ["docker", "rm", "-fv", ident], capture_output=True
+        )
+        for m in (b, g, food):
+            p = patch.object(m, "DB", ident)
+            p.start()
+            cls.addClassCleanup(p.stop)
+        # initdb's transient Unix socket goes away before the real server starts.
+        for _ in range(80):
+            if (
+                subprocess.run(
+                    [
+                        "docker",
+                        "exec",
+                        ident,
+                        "pg_isready",
+                        "-q",
+                        "-h",
+                        "127.0.0.1",
+                        "-U",
+                        "postgres",
+                        "-d",
+                        "postgres",
+                    ],
+                    capture_output=True,
+                ).returncode
+                == 0
+            ):
+                break
+            time.sleep(0.15)
+        else:
+            raise RuntimeError("disposable Postgres not ready")
+
+        def read(path):
+            return (ROOT / path).read_text()
+
+        def migration(x):
+            return read("automation/adapters/local-postgres/" + x + ".sql")
+
+        cls.primary, cls.one, cls.two = [str(uuid4()) for _ in range(3)]
+        users = ",".join("('" + x + "')" for x in (cls.primary, cls.one, cls.two))
+        q = [
+            read("supabase/test/stub.sql"),
+            "create role service_role;",
+            *[
+                read("supabase/" + x + ".sql")
+                for x in ("schema", "garmin", "garmin_web")
+            ],
+            f"insert into auth.users(id) values {users};insert into public.settings(user_id) values('{cls.primary}');",
+            *[
+                migration(x)
+                for x in [
+                    "fit_jobs",
+                    "nutrition_role",
+                    "garmin_role",
+                    "biweekly",
+                    "review",
+                    "review",
+                    "family",
+                ]
+            ],
+            f"insert into public.settings(user_id) values('{cls.one}'),('{cls.two}');",
+        ]
+        b.sql("\n".join(q), "postgres")
+        cls.period = b.sql("select biweekly.slot();", "postgres")
+
+    def rpc(self, uid, q):
+        return b.sql(
+            f"set role authenticated;set request.jwt.claim.sub='{uid}';select {q};",
+            "postgres",
+        )
+
+    def test_scope(self):
+        self.assertEqual(self.rpc(self.primary, "fit_is_family()"), "f")
+        self.assertEqual(self.rpc(self.one, "fit_is_family()"), "t")
+        for role in ["fit_report", "nutrition_agent", "garmin_sync"]:
+            self.assertEqual(
+                b.sql("select user_id from public.settings;", role), self.primary
+            )
+        self.assertEqual(
+            f.scoped(self.primary, "select user_id from public.settings;"), ""
+        )
+        self.assertEqual(b.sql("select user_id from public.settings;", f.ROLE), "")
+        self.assertEqual(
+            f.scoped(self.one, "select user_id from public.settings;"), self.one
+        )
+        self.assertTrue(json.loads(b.sql("select biweekly.task();"))["period"])
+        with self.assertRaises(RuntimeError):
+            f.scoped(self.one, "select * from public.sessions;")
+        with self.assertRaises(RuntimeError):
+            self.rpc(self.one, "household.queue()")
+
+    def test_browser_authorization(self):
+        for user in (self.one, self.two):
+            self.assertEqual(self.rpc(user, "count(*) from public.settings"), "1")
+            with self.assertRaises(RuntimeError):
+                b.sql(
+                    f"set role authenticated;set request.jwt.claim.sub='{user}';insert into public.categories(name) values('denied');",
+                    "postgres",
+                )
+            with self.assertRaises(RuntimeError):
+                b.sql(
+                    f"set role authenticated;set request.jwt.claim.sub='{user}';insert into public.body_metrics(user_id,date,weight) values('{self.primary}',current_date,50);",
+                    "postgres",
+                )
+        self.assertEqual(f.process(self.primary, lambda x: self.fail()), "skip")
+
+    def test_food_and_report(self):
+        with food.scope(self.one):
+            row = dict(
+                item="fixture",
+                meal="午餐",
+                amount="一碗",
+                kcal=123,
+                source="估算",
+                protein_g=22,
+            )
+            (idx,) = food.request("add", self.period, rows=[row])["affected_ids"]
+        with food.scope(self.two):
+            self.assertFalse(food.request("read", self.period)["logs"])
+            self.assertFalse(
+                food.request("delete", self.period, record_id=idx)["affected_ids"]
+            )
+        self.assertFalse(food.request("read", self.period)["logs"])
+        self.assertIn(self.one, f.queue())
+        qs = ["份量有變嗎？", "哪天漏記？", "下期想觀察什麼？"]
+        self.assertEqual(f.process(self.one, lambda x: qs), "ask")
+        self.assertIsNone(
+            json.loads(self.rpc(self.two, "coalesce(fit_questions(),'null'::jsonb)"))
+        )
+        self.assertEqual(f.process(self.one, lambda x: self.fail()), "skip")
+        self.assertEqual(
+            self.rpc(self.two, f"fit_answer('{self.period}','[\"A\",\"B\",\"C\"]','')"),
+            "f",
+        )
+        self.assertEqual(
+            self.rpc(self.one, f"fit_answer('{self.period}','[\"A\",\"B\",\"C\"]','')"),
+            "t",
+        )
+
+        def generate(x):
+            self.assertNotIn(self.one, json.dumps(x))
+            self.assertNotIn("訓練", json.dumps(x, ensure_ascii=False))
+            self.assertEqual(x["context"]["answers"], list("ABC"))
+            self.assertEqual(set(x["groups"]), {"營養", "餐次"})
+            return dict(
+                title="一餐",
+                summary="僅有一筆",
+                limits="只有一天",
+                review="無上期",
+                actions=["補記"],
+                groups=dict(營養="資料少", 餐次="午餐"),
+                findings=[
+                    dict(
+                        id="meal",
+                        title="午餐",
+                        take="記錄一天",
+                        detail="不推算整期",
+                        keys=["protein_g"],
+                        chart="daily",
+                    )
+                ],
+            )
+
+        self.assertEqual(f.process(self.one, generate), "answered")
+        self.assertNotIn(self.one, f.queue())
+        self.assertEqual(self.rpc(self.two, "fit_periods()"), "[]")
+        report = json.loads(self.rpc(self.one, f"fit_period('{self.period}')"))
+        self.assertEqual(
+            report["snapshot"]["periods"][2]["catalog"]["kcal"]["value"], 123
+        )
+        self.assertEqual(f.process(self.one, lambda x: self.fail()), "skip")
+
+    def test_devices(self):
+        keys = {}
+
+        def vault(u, action, key=None):
+            if action == "save":
+                keys[u] = key
+            if action == "remove":
+                keys.pop(u, None)
+            if action == "read":
+                return keys.get(u)
+
+        def fake(key):
+            def get(a, end):
+                row = dict(
+                    userProfilePk=int(key),
+                    calendarDate=end,
+                    includesWellnessData=True,
+                    wellnessChronology={"totalDurationInMillis": 86400000},
+                    movement={"steps": {"value": 1234}},
+                )
+                return dict(data=[row]), [], {"hrvSummaries": []}
+
+            return get
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(g, "home", Path(tmp)),
+            patch.object(g, "keychain", vault),
+            patch.object(g.g, "client", side_effect=fake) as fetch,
+        ):
+            self.assertEqual(g.run_all(True), (0, 0))
+            fetch.assert_not_called()
+            data = {"action": "save", "key": "42"}
+            self.assertTrue(g.change(self.two, data)["enabled"])
+            with self.assertRaises(RuntimeError):
+                g.change(self.one, data)
+            self.assertNotIn(self.one, keys)
+            self.assertTrue(g.sync(self.two, False))
+            self.assertEqual(
+                g.scoped(self.two, "select count(*) from garmin.daily;"), "0"
+            )
+            self.assertTrue(g.sync(self.two, True))
+            self.assertEqual(
+                g.scoped(self.two, "select count(*) from garmin.daily;"), "2"
+            )
+            self.assertEqual(
+                g.scoped(self.one, "select count(*) from garmin.daily;"), "0"
+            )
+            # A missing credential after restore must not cause a request or a fallback.
+            keys.clear()
+            fetch.reset_mock()
+            self.assertEqual(g.run_all(True), (0, 0))
+            fetch.assert_not_called()
+            self.assertFalse(g.status(self.two)["enabled"])
+            self.assertTrue(g.change(self.two, data)["enabled"])
+            with patch.object(g, "keychain", side_effect=RuntimeError("locked")):
+                with self.assertRaises(RuntimeError):
+                    g.change(self.two, {"action": "remove"})
+                self.assertFalse(g.status(self.two)["enabled"])
+                self.assertTrue(g.status(self.two)["failed"])
+            self.assertFalse(g.change(self.two, {"action": "remove"})["enabled"])
+            self.assertFalse(g.status(self.two)["failed"])
+            fetch.reset_mock()
+            self.assertEqual(g.run_all(True), (0, 0))
+            fetch.assert_not_called()
+            with self.assertRaises(ValueError):
+                g.change(self.two, dict(action="save", key="43"))

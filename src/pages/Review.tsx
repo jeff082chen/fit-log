@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef } from 'react'
+import { AccountId } from '../app/audience'
+import { useContext, useEffect, useState, useRef } from 'react'
 import { Scene } from '../ui/Scenes'
 import { supabase } from '../data/supabase'
 import { measure, splitDays, type Day } from '../domain/review'
@@ -87,6 +88,7 @@ function goal(k: string, m: Metric) {
         (['kcal', 'carbs_g', 'fat_g'].includes(k) ? ' ±10%' : '')
 }
 export function CheckIn() {
+  const owner = useContext(AccountId)
   const [form, set] = useState<Interview | null>(null),
     [busy, lock] = useState(false),
     [error, fail] = useState(''),
@@ -132,6 +134,7 @@ export function CheckIn() {
     const answers = f.questions.map((_, i) => (skip ? '' : String(fd.get('q' + i) || '').trim())),
       habit = skip ? f.habit : String(fd.get('habit') || '').trim()
     try {
+      if ((await supabase.auth.getSession()).data.session?.user.id !== owner) throw Error()
       const sent = await supabase.rpc('fit_answer', {
         p_period: f.period,
         p_answers: answers,

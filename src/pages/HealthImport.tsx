@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { AccountId } from '../app/audience'
+import { useContext, useRef, useState } from 'react'
 import { supabase } from '../data/supabase'
 import { type Day, dayMetrics, display, gapsFor, metrics, taipei, validateReadback } from '../domain/health'
 import type { parseFiles } from '../domain/garminImport'
@@ -14,6 +15,7 @@ export default function HealthImport({
   onClose: () => void
   onSaved: (saved: Day[]) => void
 }) {
+  const owner = useContext(AccountId)
   const [parsed, setParsed] = useState<Result>()
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -63,6 +65,7 @@ export default function HealthImport({
     setStatus('正在匯入與核對…')
     setError('')
     try {
+      if ((await supabase.auth.getSession()).data.session?.user.id !== owner) throw Error()
       const { error } = await supabase.rpc('garmin_import', { p_days: rows })
       if (error) throw Error()
       const { data, error: readError } = await supabase.rpc('garmin_days')

@@ -8,24 +8,49 @@ import food, tfda
 def require_direct(p):
     from agent.anthropic_credentials import anthropic_route_is_oauth
     from hermes_cli.config import get_env_value
+
     key, url = p.get("api_key"), p.get("base_url") or ""
-    if not (p.get("provider") == "anthropic" and p.get("source") == "env:ANTHROPIC_API_KEY"
-            and url.rstrip("/") in ("https://api.anthropic.com", "https://api.anthropic.com/v1")
-            and key and key == get_env_value("ANTHROPIC_API_KEY")
-            and not anthropic_route_is_oauth(url, key, provider="anthropic")):
+    if not (
+        p.get("provider") == "anthropic"
+        and p.get("source") == "env:ANTHROPIC_API_KEY"
+        and url.rstrip("/")
+        in ("https://api.anthropic.com", "https://api.anthropic.com/v1")
+        and key
+        and key == get_env_value("ANTHROPIC_API_KEY")
+        and not anthropic_route_is_oauth(url, key, provider="anthropic")
+    ):
         raise RuntimeError("Direct Anthropic API key required")
 
 
 def usage(a, profile):
     from datetime import datetime, timezone
-    row = dict(timestamp=datetime.now(timezone.utc).isoformat(), source="fit-log",
-               model=a.model, provider=a.provider, auth="api_key")
-    for field in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
-                  "estimated_cost_usd", "cost_status"):
+
+    row = dict(
+        timestamp=datetime.now(timezone.utc).isoformat(),
+        source="fit-log",
+        model=a.model,
+        provider=a.provider,
+        auth="api_key",
+    )
+    for field in (
+        "input_tokens",
+        "output_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "estimated_cost_usd",
+        "cost_status",
+    ):
         row[field] = getattr(a, "session_" + field, None)
-    if row["cost_status"] in (None, "unknown", "unavailable") and not row["estimated_cost_usd"]:
+    if (
+        row["cost_status"] in (None, "unknown", "unavailable")
+        and not row["estimated_cost_usd"]
+    ):
         row["estimated_cost_usd"] = None
-    fd = os.open(profile / "fit-usage.jsonl", os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    fd = os.open(
+        profile / "fit-usage.jsonl",
+        os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW,
+        0o600,
+    )
     with os.fdopen(fd, "a") as stream:
         stream.write(json.dumps(row) + "\n")
 
@@ -45,6 +70,14 @@ def run(data, profile):
     require_direct(p)
     if data.get("probe"):
         return {"ready": True}
+    uid = data.pop("_verified_account")
+    if not uid:
+        raise ValueError("missing scope")
+    with food.scope(uid):
+        personal = food.run("SELECT user_id FROM public.settings") == uid
+    if not personal:
+        raise ValueError("missing settings")
+    primary = food.run("SELECT user_id FROM public.settings") == uid
     from tools.registry import registry
     import run_agent
 
@@ -53,9 +86,12 @@ def run(data, profile):
 
     def ledger(args, **kw):
         if selected:
-            return json.dumps({"logs": selected, "scope": "僅勾選項目，非全日"}, ensure_ascii=False)
+            return json.dumps(
+                {"logs": selected, "scope": "僅勾選項目，非全日"}, ensure_ascii=False
+            )
         try:
-            result = food.request("read", args["day"], args.get("end") or "")
+            with food.scope(uid):
+                result = food.request("read", args["day"], args.get("end") or "")
             reads.update({r["id"]: r for r in result["logs"]})
             return json.dumps(result, ensure_ascii=False)
         except Exception:
@@ -114,7 +150,7 @@ def run(data, profile):
     instructions = (
         skill
         + "\n"
-        + (prefs.read_text() if prefs.exists() else "")
+        + (prefs.read_text() if primary and prefs.exists() else "")
         + "\n"
         + Path(__file__).with_name("web-rules.md").read_text()
     )
@@ -149,7 +185,11 @@ def run(data, profile):
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + im}}
         for im in images
     ]
-    if a._is_anthropic_oauth or a._anthropic_api_key != p["api_key"] or a.provider != "anthropic":
+    if (
+        a._is_anthropic_oauth
+        or a._anthropic_api_key != p["api_key"]
+        or a.provider != "anthropic"
+    ):
         raise RuntimeError("Unexpected provider credentials")
     try:
         r = a.run_conversation(
@@ -169,7 +209,10 @@ def run(data, profile):
     )
     plan = json.loads(raw)
     if plan.get("action") == "batch_edit":
-        return {"plan": plan, "originals": [reads.get(e["record_id"]) for e in plan["edits"]]}
+        return {
+            "plan": plan,
+            "originals": [reads.get(e["record_id"]) for e in plan["edits"]],
+        }
     return {"plan": plan, "original": reads.get(plan.get("record_id"))}
 
 

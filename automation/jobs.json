@@ -64,6 +64,23 @@
       ],
       "script": "automation/adapters/local-postgres/fit-biweekly-due.sh",
       "reasoning_effort": "high"
+    },
+    {
+      "key": "family",
+      "name": "Fit Log · 家人雙週報",
+      "schedule": "10 * * * *",
+      "delivery": "local",
+      "model": null,
+      "provider": null,
+      "catch_up": true,
+      "no_agent": true,
+      "rules": [
+        "automation/family-report.md"
+      ],
+      "sql": [],
+      "local": [],
+      "supabase": [],
+      "script": "automation/adapters/local-postgres/fit-family-due.sh"
     }
   ],
   "nutrition": {

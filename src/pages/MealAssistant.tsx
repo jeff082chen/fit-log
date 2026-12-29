@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { AccountId } from '../app/audience'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useDB, useStatus, useStore } from '../app/data'
 import { supabase, SUPABASE_URL } from '../data/supabase'
 import { available, changes, calorieDelta, MAX_SELECTION, toggleGroup } from '../domain/assistant'
@@ -58,12 +59,12 @@ function FoodDiff({ before, after }: { before: FoodLog; after?: FoodLog }) {
     </section>
   )
 }
-async function call(path: string, payload?: object) {
+async function call(owner: string, path: string, payload?: object) {
   if (new URL(SUPABASE_URL).origin !== location.origin || !navigator.onLine) throw Error('無法連線')
   const {
     data: { session },
   } = await supabase.auth.getSession()
-  if (!session) throw Error('請重新登入')
+  if (!session || session.user.id !== owner) throw Error('請重新登入')
   const r = await fetch('/api/nutrition/' + path, {
     method: payload ? 'POST' : 'GET',
     redirect: 'error',
@@ -99,6 +100,7 @@ async function photo(file: File) {
   }
 }
 export function useMealAssistant(date: string) {
+  const owner = useContext(AccountId)
   const store = useStore(),
     status = useStatus()
   const [online, setOnline] = useState(false),
@@ -135,7 +137,7 @@ export function useMealAssistant(date: string) {
       const n = ++seq
       let ok = false
       try {
-        const cap = await call('capabilities')
+        const cap = await call(owner, 'capabilities')
         ok = available(cap)
         if (alive && seq === n) setSelectable(ok && cap.selection === true)
       } catch {}
@@ -154,7 +156,7 @@ export function useMealAssistant(date: string) {
       window.removeEventListener('offline', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [])
+  }, [owner])
   const reset = (f?: FoodLog) => {
     setIds([])
     setPicking(false)
@@ -196,8 +198,8 @@ export function useMealAssistant(date: string) {
       const key = crypto.randomUUID()
       const data: Result =
         mode === 'confirm'
-          ? await call('confirm', { key, token: result?.token })
-          : await call('ask', { key, mode, batch_preview: true, day, meal: meal || null, record_id: target?.id ?? null, record_ids: ids.length ? ids : undefined, text, images })
+          ? await call(owner, 'confirm', { key, token: result?.token })
+          : await call(owner, 'ask', { key, mode, batch_preview: true, day, meal: meal || null, record_id: target?.id ?? null, record_ids: ids.length ? ids : undefined, text, images })
       setResult(data)
       if (data.action === 'saved') {
         setIds([])

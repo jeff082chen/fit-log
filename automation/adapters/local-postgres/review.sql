@@ -1,5 +1,22 @@
 -- Apply after biweekly.sql, as owner. No public tables or direct report writes.
 begin;
+-- Install with the original account only, before enrolling family members.
+create table if not exists biweekly.primary_owner (
+ singleton boolean primary key default true check(singleton),
+ user_id uuid not null unique references auth.users(id)
+);
+alter table biweekly.primary_owner enable row level security;
+revoke all on biweekly.primary_owner from public,anon,authenticated,fit_report,fit_biweekly_writer;
+do $$declare original uuid;begin
+ if not exists(select from biweekly.primary_owner) then
+   select user_id into strict original from public.settings;
+   insert into biweekly.primary_owner(user_id) values(original);
+ end if;
+end$$;
+create or replace function biweekly.readback(u uuid,p date) returns jsonb language sql stable security definer set search_path='' as $$
+ select to_jsonb(a)-'owner' from biweekly.archive a join biweekly.primary_owner m on m.user_id=a.owner
+ where a.owner=u and a.period=p
+$$;
 create table if not exists biweekly.interview (
  owner uuid not null references public.settings(user_id) on delete cascade,
  period date not null check ((period-date '2026-12-21')%14=0),
@@ -23,11 +40,11 @@ create or replace function biweekly.context(u uuid,p date) returns jsonb languag
    'stage',case when i.period is null then 'ask' when i.answered is not null then 'answered'
                 when now()>=i.offered+interval '48 hours' then 'expired' else 'waiting' end)
  from (values(1)) s(x) left join biweekly.interview i on i.owner=u and i.period=p
- where u=(select user_id from public.settings)
+ where exists(select from public.settings s where s.user_id=u)
 $$;
 create or replace function biweekly.task() returns jsonb language sql stable security definer set search_path='' as $$
  with target as (select user_id u,coalesce((select min(period) from biweekly.interview i where i.owner=s.user_id
-   and not exists(select from biweekly.archive a where a.owner=i.owner and a.period=i.period)),biweekly.slot()) p from public.settings s),
+   and not exists(select from biweekly.archive a where a.owner=i.owner and a.period=i.period)),biweekly.slot()) p from biweekly.primary_owner s),
  work as (select biweekly.context(u,p) info from target where not exists(select from biweekly.archive where owner=u and period=p))
  select coalesce((select info from work),'{}'::jsonb)
 $$;
@@ -52,7 +69,7 @@ begin
  or jsonb_typeof(qs) is distinct from 'array' or jsonb_array_length(qs) not between 3 and 5
  or exists(select from jsonb_array_elements(qs) v where jsonb_typeof(v)<>'string' or length(btrim(v#>>'{}')) not between 1 and 160)
  then raise exception 'invalid offer'; end if;
- insert into biweekly.interview(owner,period,questions,habit) values((select user_id from public.settings),p,qs,t->>'habit') on conflict do nothing;
+ insert into biweekly.interview(owner,period,questions,habit) values((select user_id from biweekly.primary_owner),p,qs,t->>'habit') on conflict do nothing;
  return found;
 end $$;
 
@@ -61,7 +78,7 @@ create or replace function biweekly.finish(u uuid,p date,payload jsonb,note json
  returns boolean language plpgsql security definer set search_path='' as $$
 declare ctx jsonb;
 begin
- if u is distinct from (select user_id from public.settings) or p is null or p>biweekly.slot() or retro is null
+ if u is distinct from (select user_id from biweekly.primary_owner) or p is null or p>biweekly.slot() or retro is null
  or payload->>'version' is distinct from '2' or jsonb_array_length(payload->'periods') is distinct from 3
  or payload#>>'{periods,2,start}' is distinct from p::text or payload#>>'{periods,2,end}' is distinct from (p+13)::text
  or jsonb_array_length(payload#>'{periods,2,series}') is distinct from 14 or octet_length(payload::text)>750000
