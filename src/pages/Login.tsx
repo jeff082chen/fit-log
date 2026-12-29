@@ -24,13 +24,7 @@ export default function Login({ family = false }: { family?: boolean }) {
       <h1>
         <Wordmark />
       </h1>
-      <p className="muted">{family ? '家人版 · 身體量測、飲食紀錄與健康概覽' : '重訓、身體組成與飲食紀錄'}</p>
-      {family && (
-        <small className="muted">
-          飲食辨識和雙週報共用管理者的 AI 服務。送出的照片、個人統計和問答會依用途交給 Anthropic
-          處理。請用自己的帳號登入。
-        </small>
-      )}
+      {!family && <p className="muted">重訓、身體組成與飲食紀錄</p>}
       <form onSubmit={submit} className="card">
         <label>
           Email
@@ -58,9 +52,9 @@ export default function Login({ family = false }: { family?: boolean }) {
         {msg && <p className="error">{msg}</p>}
       </form>
       {!family && <SceneSwitch />}
-      {new URL(SUPABASE_URL).origin === location.origin && (
-        <a className="small" href={family ? '#' : '#family'}>
-          {family ? '主帳號登入' : '家人版登入'}
+      {!family && new URL(SUPABASE_URL).origin === location.origin && (
+        <a className="small" href="#family">
+          家人版登入
         </a>
       )}
     </div>
