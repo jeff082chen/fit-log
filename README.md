@@ -5,6 +5,10 @@
 - 前端：Vite＋React＋TypeScript
 - 資料庫：Supabase 架構（Postgres＋登入＋資料列權限，每個帳號只能讀寫自己的資料）
 
+## InBody+（私有站）
+
+從 iPhone 捷徑或「身體」上傳 InBody+ 分享圖，自動讀取最新一筆量測與 FitScore。主帳號和家人帳號分開，Mac 本機辨識，不讀 Apple 健康。見[設定與部署](automation/INBODY.md)。
+
 ## 家人版（私有站）
 
 入口 `/fit-log/#family`。管理者建立獨立帳號，沿用身體、飲食與健康三頁，沒有訓練或角色互動。雙週報只分析該帳號有紀錄的項目。主帳號與家人都在設定頁管理各自的 Garmin 金鑰，未設定就不會同步。需整組更新 SQL、前端、API 與排程，見[家人版部署說明](automation/FAMILY.md)。

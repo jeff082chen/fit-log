@@ -76,3 +76,7 @@ python3 ops/vault.py copy "backups/$STAMP" "/Volumes/外接硬碟名稱"
 - `bash stage/build.sh publish`：重做檢查，保留舊版 Fit Log 雜湊資產，更新 Daily Vocab 快取版號，每站各自以 macOS 目錄交換切換，並非兩站單一交易。驗證 HTTP 內容及 Auth，檢查拋錯會交換回去。斷電或強制中止需人工核對兩個 `release.txt`，初版可能沒有這個檔案。
 - `bash stage/build.sh status`：列出 `stage/rollback/` 交換槽；`bash stage/build.sh rollback "$ID"` 使用輸出的完整槽號，交換**兩站**前端，重複同一指令可再切回。需現行檔案與服務仍可通過檢查；若已損毀，先依還原流程隔離修復。不回滾資料庫、API 或排程。網站資料卷與回滾目錄必須在同一檔案系統，槽不自動清除，注意空間。
 - 發布與備份共用鎖，勿同時跑來源匯出。正式發布後核對私網 HTTPS、匿名存取拒絕、登入和主要功能，再手動更新來源快照及備份。
+
+## InBody+（私有站）
+
+主帳號和家人各自設定捷徑金鑰，亦可在身體頁直接選圖。不使用 Garmin 金鑰或飲食模型。新建站在 family.sql 後安裝 inbody.sql；還原既有備份確認 fit_inbody 角色、私有 schema、Vision 執行檔、Tesseract 與捷徑的 HTTPS 站址。見[設定與部署](../INBODY.md)。

@@ -157,6 +157,7 @@ export interface BodyMetric {
   weight: number | null
   body_fat_pct: number | null
   smm: number | null
+  fit_score?: number | null
 }
 
 /** 引擎與指標使用的組合：一筆動作紀錄加上它的組與日期 */

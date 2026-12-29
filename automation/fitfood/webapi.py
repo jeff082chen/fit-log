@@ -4,6 +4,8 @@ import base64, hashlib, io, json, os, secrets, subprocess, sys, time, uuid, thre
 from pathlib import Path
 from PIL import Image, ImageOps
 import food
+import inbody
+from starlette.responses import FileResponse
 
 TZ = zoneinfo.ZoneInfo("Asia/Taipei")
 MEALS = ["早餐", "午餐", "晚餐", "點心", "飲料", "宵夜"]
@@ -521,8 +523,24 @@ async def endpoint(req):
         return response(503, error="暫時無法確認結果，請先同步核對，勿直接重送")
 
 
+async def body_api(req):
+    return await inbody.endpoint(req, owner, ORIGINS)
+
+
+async def shortcut(req):
+    return FileResponse(
+        Path(__file__).with_name("fitlog.shortcut"),
+        filename="Fit Log InBody.shortcut",
+        media_type="application/octet-stream",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 app = Starlette(
     routes=[
+        Route(BASE + "inbody", body_api, methods=["GET", "POST"]),
+        Route(BASE + "inbody/share", body_api, methods=["POST"]),
+        Route(BASE + "inbody/shortcut", shortcut, methods=["GET"]),
         Route(BASE + "garmin", endpoint, methods=["GET", "POST"]),
         Route(BASE + "capabilities", endpoint, methods=["GET"]),
         Route(BASE + "ask", endpoint, methods=["POST"]),

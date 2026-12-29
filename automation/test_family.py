@@ -99,6 +99,7 @@ class Family(unittest.TestCase):
                     "review",
                     "review",
                     "family",
+                    "inbody",
                 ]
             ],
             f"insert into public.settings(user_id) values('{cls.one}'),('{cls.two}');",
@@ -111,6 +112,82 @@ class Family(unittest.TestCase):
             f"set role authenticated;set request.jwt.claim.sub='{uid}';select {q};",
             "postgres",
         )
+
+    def test_inbody(self):
+        import inbody as ib
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        day = datetime.now(ZoneInfo("Asia/Taipei")).date().isoformat()
+        uid = self.two
+        item = dict(
+            date=day,
+            weight=71.4,
+            smm=31.2,
+            body_fat_pct=18.5,
+            fit_score=742,
+            review=False,
+        )
+
+        def rows(who):
+            return self.rpc(
+                who,
+                "count(*) from public.body_metrics where date=current_date or weight=71.4",
+            )
+
+        with patch.object(ib, "DB", b.DB):
+            key = ib.issue(uid)
+            self.assertTrue(ib.call("check", key=key)["enabled"])
+            self.assertEqual(ib.call("submit", key=key, data=item)["status"], "saved")
+            self.assertEqual(
+                ib.call("submit", key=key, data=item)["status"], "duplicate"
+            )
+            self.assertEqual(
+                self.rpc(uid, "fit_score from public.body_metrics where weight=71.4"),
+                "742",
+            )
+            self.assertEqual(rows(self.one), "0")
+            self.assertEqual(rows(uid), "1")
+            conflict = dict(item, weight=72.2)
+            self.assertEqual(
+                ib.call("submit", uid=uid, data=conflict)["status"], "review"
+            )
+            self.assertEqual(rows(uid), "1")
+            job = ib.call("status", uid=uid)["pending"][0]
+            self.assertFalse(ib.call("status", uid=self.one)["pending"])
+            self.assertEqual(
+                ib.call("accept", uid=self.one, job=job["id"], data=conflict)["status"],
+                "stale",
+            )
+            self.assertEqual(
+                ib.call("accept", uid=uid, job=job["id"], data=conflict)["status"],
+                "saved",
+            )
+            self.assertEqual(
+                ib.call("accept", uid=uid, job=job["id"], data=conflict)["status"],
+                "stale",
+            )
+            self.assertEqual(rows(uid), "2")
+            pending = ib.call(
+                "submit", key=key, data=dict(item, review=True, weight=73)
+            )
+            self.assertEqual(pending["status"], "review")
+            job = ib.call("status", uid=uid)["pending"][0]
+            self.assertEqual(
+                ib.call("discard", uid=uid, job=job["id"])["status"], "discarded"
+            )
+            self.assertFalse(ib.call("status", uid=uid)["pending"])
+            nextkey = ib.issue(uid)
+            self.assertFalse(ib.call("check", key=key)["enabled"])
+            ib.call("revoke", uid=uid)
+            self.assertEqual(
+                ib.call("submit", key=nextkey, data=item)["status"], "unauthorized"
+            )
+            with self.assertRaises(RuntimeError):
+                b.sql("select * from public.body_metrics;", "fit_inbody")
+            with self.assertRaises(RuntimeError):
+                self.rpc(uid, "inbody.request('{}'::jsonb)")
+            b.sql(f"delete from public.body_metrics where user_id='{uid}';", "postgres")
 
     def test_scope(self):
         self.assertEqual(self.rpc(self.primary, "fit_is_family()"), "f")

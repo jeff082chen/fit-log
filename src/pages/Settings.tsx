@@ -1,5 +1,6 @@
 import { Family } from '../app/audience'
 import GarminKey from './GarminKey'
+import { InBodySetup } from './InBody'
 import { SceneSwitch } from "../ui/Scenes"
 // 設定：課表、類別、Cycle、個人資料、飲食目標、進步規則、匯出與還原、同步與帳號
 
@@ -37,6 +38,7 @@ export default function Settings({ email }: { email: string }) {
     <div className="page">
       <Profile db={db} />
       <Targets db={db} />
+      <InBodySetup />
       <GarminKey />
       <Account email={email} />
     </div>
@@ -49,6 +51,7 @@ export default function Settings({ email }: { email: string }) {
       <Categories db={db} />
       <Profile db={db} />
       <Targets db={db} />
+      <InBodySetup />
       <GarminKey />
       <Rules db={db} />
       <DataCard />

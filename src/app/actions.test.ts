@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyState, Store, type Backend, type DataState, type Op, type Persist } from '../data/store'
-import { deleteCategory, markGap, resolveGap, restoreCategory } from './actions'
+import { deleteBody, deleteCategory, markGap, resolveGap, restoreCategory, saveBody } from './actions'
 
 const backend: Backend = {
   fetchAll: async (): Promise<DataState> => emptyState(),
@@ -41,4 +41,16 @@ describe('可復原的刪除', () => {
       expect.objectContaining({ date: '2026-12-17', meal: '午餐', note: '聚餐' }),
     ])
   })
+})
+
+it('編輯與撤銷刪除時保留 FitScore', () => {
+  const s = store()
+  const row = { id: 'b1', date: '2024-05-03', weight: 68, smm: 30, body_fat_pct: 21, fit_score: 715 }
+  saveBody(s, row)
+  deleteBody(s, row.id)
+  expect(s.state.tables.body_metrics.has(row.id)).toBe(false)
+  saveBody(s, row)
+  expect(s.state.tables.body_metrics.get(row.id)).toMatchObject(row)
+  saveBody(s, { ...row, weight: 69 })
+  expect(s.state.tables.body_metrics.get(row.id)?.fit_score).toBe(715)
 })

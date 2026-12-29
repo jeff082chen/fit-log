@@ -1,3 +1,4 @@
+import { InBodyImport, localBody } from './InBody'
 import { Family } from '../app/audience'
 import { Scene } from '../ui/Scenes'
 // 身體：新增／修改量測、目前數值與變化、趨勢圖、紀錄列表
@@ -17,7 +18,7 @@ const RANGES = [
   { label: '1年', days: 365 },
   { label: '全部', days: Infinity },
 ]
-type Key = 'weight' | 'smm' | 'body_fat_pct' | 'ffmi'
+type Key = 'weight' | 'smm' | 'body_fat_pct' | 'ffmi' | 'fit_score'
 
 export default function Body() {
   const family = useContext(Family)
@@ -31,9 +32,9 @@ export default function Body() {
   const inRange = rows.filter((r) => daysBetween(r.date, today) < RANGES[range].days)
   const first = inRange[0]
 
-  const pts = (k: Key) => inRange.filter((r) => r[k] !== null).map((r) => ({ x: r.date, y: r[k] as number }))
+  const pts = (k: Key) => inRange.filter((r) => r[k] != null).map((r) => ({ x: r.date, y: r[k] as number }))
   const diff = (k: Key) =>
-    first && last && first !== last && first[k] !== null && last[k] !== null ? (last[k] as number) - (first[k] as number) : null
+    first && last && first !== last && first[k] != null && last[k] != null ? (last[k] as number) - (first[k] as number) : null
 
   return (
     <div className="page">
@@ -42,6 +43,7 @@ export default function Body() {
           <span>{last ? '上次量測 ' + fmtDate(last.date) : '第一筆量測'}</span></div>
       </Scene>
       <button className="primary full big-btn" onClick={() => setEditing('new')}>＋ 新增量測</button>
+      <InBodyImport />
 
       {last ? (
         <section className="card">
@@ -51,6 +53,7 @@ export default function Body() {
               {fmtDate(last.date)}{last.age !== null && `・${last.age} 歲`}{height_cm && `・${height_cm} cm`}
             </span>
           </div>
+          {last.fit_score != null && <p>FitScore · {last.fit_score}</p>}
           <div className="stats">
             <Stat label="體重" v={last.weight} unit="kg" d={diff('weight')} neutral />
             <Stat label="體脂率" v={last.body_fat_pct} unit="%" d={diff('body_fat_pct')} goodDown />
@@ -83,6 +86,8 @@ export default function Body() {
               { name: 'FFMI', color: '#2a9d6f', points: pts('ffmi'), own: true },
             ]}
           />
+          {pts('fit_score').length > 1 && <><h3>FitScore</h3>
+            <LineChart series={[{ name: 'FitScore', color: '#277c79', points: pts('fit_score') }]} /></>}
         </section>
       )}
 
@@ -97,7 +102,7 @@ export default function Body() {
             <tbody>
               {[...rows].reverse().map((r) => (
                 <tr key={r.id} onClick={() => setEditing(r)}>
-                  <td>{fmtDate(r.date)}</td>
+                  <td>{fmtDate(r.date)}{r.fit_score != null && <><br /><small>FitScore {r.fit_score}</small></>}</td>
                   <td>{r.weight?.toFixed(1) ?? '—'}</td>
                   <td>{r.body_fat_pct?.toFixed(1) ?? '—'}</td>
                   <td>{r.smm?.toFixed(1) ?? '—'}</td>
@@ -119,6 +124,7 @@ function BodyEditor({ row, last, onClose }: { row: BodyMetric | null; last: Body
   const today = todayStr()
   const str = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v))
   const [date, setDate] = useState(row?.date ?? today)
+  const [score, setScore] = useState(str(row?.fit_score))
   const [f, setF] = useState({ weight: str(row?.weight), pbf: str(row?.body_fat_pct), smm: str(row?.smm) })
   const num = (v: string) => {
     const n = parseFloat(v.replace(',', '.'))
@@ -128,7 +134,9 @@ function BodyEditor({ row, last, onClose }: { row: BodyMetric | null; last: Body
   const empty = values.weight === null && values.body_fat_pct === null && values.smm === null
 
   const save = () => {
-    saveBody(store, { ...(row ? { id: row.id } : {}), date, ...values })
+    if (score && (!/^\d{1,4}$/.test(score) || Number(score) > 1000)) return toast('FitScore 請填 0 到 1000 的整數')
+    const extra = score === str(row?.fit_score) ? {} : { fit_score: score ? Number(score) : null }
+    saveBody(store, { ...(row ? { id: row.id } : {}), date, ...values, ...extra })
     toast(row ? '已修改' : '已儲存')
     onClose()
   }
@@ -158,6 +166,7 @@ function BodyEditor({ row, last, onClose }: { row: BodyMetric | null; last: Body
         {field('體脂率 %', 'pbf', last?.body_fat_pct)}
         {field('骨骼肌 kg', 'smm', last?.smm)}
       </div>
+      {localBody && <label>FitScore（選填）<input inputMode="numeric" value={score} onChange={(e) => setScore(e.target.value)} /></label>}
       <p className="muted small">欄位可以只填一部分；淺色數字是上一次的量測。</p>
       <div className="row gap">
         {row && <button className="danger" onClick={remove}>刪除</button>}

@@ -392,7 +392,7 @@ export function saveBody(store: Store, row: Omit<BodyMetric, 'id'> & { id?: stri
   store.dispatch({
     kind: 'upsert',
     table: 'body_metrics',
-    rows: [asRow({ date: row.date, weight: row.weight, body_fat_pct: row.body_fat_pct, smm: row.smm, id: row.id ?? newId() })],
+    rows: [asRow({ date: row.date, weight: row.weight, body_fat_pct: row.body_fat_pct, smm: row.smm, ...(row.fit_score === undefined ? {} : { fit_score: row.fit_score }), id: row.id ?? newId() })],
   })
 }
 

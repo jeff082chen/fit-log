@@ -18,3 +18,7 @@
 - 家人報告與主站同一期界，問答、回答或略過、48 小時到期、歷史查閱沿用原 RPC。每位成員、每階段各自呼叫 Anthropic，使用 webmaster 既有直連 API 金鑰與主報告模型設定，不開工具。傳入本期有值的統計和日數列、過去兩期可比較數值、個人問答與上期行動。不傳帳號、原始餐點名稱、備註、訓練或金鑰。無有效資料與等待回覆時不呼叫。只在本人頁面顯示，不把家人報告送往主帳號 Inbox。`~/.local/share/webmaster/family-state/` 保存鎖、去重時間戳及匿名 token 用量；同帳號同一期同階段失敗後 24 小時內不重複付費重試。API 用量會計入管理者的帳單。
 - 測試：`cd automation && python3 -B -m unittest test_family test_review test_biweekly`（需 Docker、postgres:17.12-alpine）；另在 `automation/fitfood` 跑 `python3 -B -m unittest test_accounts test_web`；在 `automation/garmin` 用 Garmin 環境跑 `python -B -m unittest test_devices test_sync.Token`。`npm test`、`npm run typecheck`、`python3 automation/check.py`。務必以三個不同測試帳號驗證跨帳號拒絕、只讀本人歷史、家人不能存課表、移除金鑰停止同步。正式切換另需本人確認真實鑰匙圈授權、供應商 API 與下次排程回讀。
 - 回退時先停寫、停用新增排程並備份新增資料；保留帳號與歸檔，勿刪家人資料或把多帳號庫直接交給舊單人腳本。應使用驗證過的整組舊站與相符資料庫副本，在隔離環境核對後再決定切換。
+
+## InBody+（私有站）
+
+主帳號和家人各自設定捷徑金鑰，亦可在身體頁直接選圖。不使用 Garmin 金鑰或飲食模型。新建站在 family.sql 後安裝 inbody.sql；還原既有備份確認 fit_inbody 角色、私有 schema、Vision 執行檔、Tesseract 與捷徑的 HTTPS 站址。見[設定與部署](INBODY.md)。
