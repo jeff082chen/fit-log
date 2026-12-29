@@ -1,3 +1,4 @@
+import { CheckIn, Review, type Edition } from './Review'
 import { useEffect, useState } from 'react'
 import { supabase } from '../data/supabase'
 
@@ -113,8 +114,12 @@ const trends: Record<string, (p: Period) => Stat> = {
   訓練日: (p) => ({ n: p.training.days, avg: p.training.days || null }),
   完整組: (p) => ({ n: p.training.strengthDays, avg: p.training.strengthDays ? p.training.sets : null }),
   ...Object.fromEntries(Object.entries(bodyNames).map(([k, name]) => [name, (p: Period) => p.body[k]])),
-  ...Object.fromEntries(Object.entries(foodNames).map(([k, name]) => [name, (p: Period) => p.food.metrics[k]])),
-  ...Object.fromEntries(Object.entries(watchNames).map(([k, name]) => [name, (p: Period) => p.watch.metrics[k]])),
+  ...Object.fromEntries(
+    Object.entries(foodNames).map(([k, name]) => [name, (p: Period) => p.food.metrics[k]]),
+  ),
+  ...Object.fromEntries(
+    Object.entries(watchNames).map(([k, name]) => [name, (p: Period) => p.watch.metrics[k]]),
+  ),
 }
 function Trends({ all }: { all: Period[] }) {
   const [metric, set] = useState(Object.keys(trends).find((k) => trends[k](all[2]).n > 0) || '訓練日')
@@ -187,12 +192,14 @@ function Training({ r, a }: { r: Period; a: Analysis | null }) {
           ))}
           {t.cardioDays > 0 && (
             <p>
-              有氧 {num(t.minutes)} 分鐘（有時長 {t.timed}/{t.cardioEntries} 筆） · 平均心率 {num(t.hr.avg)} bpm（
+              有氧 {num(t.minutes)} 分鐘（有時長 {t.timed}/{t.cardioEntries} 筆） · 平均心率 {num(t.hr.avg)}{' '}
+              bpm（
               {t.hr.n} 筆）
             </p>
           )}
           <small>
-            加重 {t.events.increase || 0} 次 · 適應完成 {t.events.adapted || 0} 次 · 調整 {t.events.adjust || 0} 次
+            加重 {t.events.increase || 0} 次 · 適應完成 {t.events.adapted || 0} 次 · 調整{' '}
+            {t.events.adjust || 0} 次
           </small>
         </>
       ) : (
@@ -381,7 +388,9 @@ function Recovery({ r, a }: { r: Period; a: Analysis | null }) {
             </div>
           )
         })}
-        <small>兩組各達 4 天才列差值。睡眠與 HRV 配對同一期的前一日，未記訓練不等於休息。差異不代表因果。</small>
+        <small>
+          兩組各達 4 天才列差值。睡眠與 HRV 配對同一期的前一日，未記訓練不等於休息。差異不代表因果。
+        </small>
         <Note text={a?.links} />
       </section>
     </>
@@ -462,7 +471,7 @@ function ReportView({ report }: { report: Report }) {
 export default function Biweekly() {
   const [dates, setDates] = useState<string[] | null>(null)
   const [date, setDate] = useState('')
-  const [report, setReport] = useState<Report | null>(null)
+  const [report, setReport] = useState<Report | Edition | null>(null)
   const [failed, error] = useState(false)
   const [attempt, retry] = useState(0)
   useEffect(() => {
@@ -485,11 +494,11 @@ export default function Biweekly() {
       if (!date) return
       const res = await supabase.rpc('fit_period', { p_period: date })
       if (!active) return
-      const row = res.data as Report
+      const row = res.data as Report | Edition
       if (
         res.error ||
         row?.period !== date ||
-        row.snapshot?.version !== 1 ||
+        ![1, 2].includes(row.snapshot?.version) ||
         row.snapshot.periods?.length !== 3 ||
         row.snapshot.periods[2]?.start !== date
       )
@@ -506,8 +515,9 @@ export default function Biweekly() {
   const index = dates?.indexOf(date) ?? -1
   return (
     <div className="page br">
+      <CheckIn />
       {dates && date && (
-        <div className="br-line br-nav">
+        <div id="rv-archive" className="br-line br-nav">
           <button disabled={index >= dates.length - 1} onClick={() => setDate(dates[index + 1])}>
             上期
           </button>
@@ -530,7 +540,11 @@ export default function Biweekly() {
       ) : dates?.length === 0 ? (
         <section className="card">尚未產生雙週報。每兩週結束後，報告會出現在這裡。</section>
       ) : report?.period === date ? (
-        <ReportView key={date} report={report} />
+        report.snapshot.version === 2 ? (
+          <Review key={date} report={report as Edition} />
+        ) : (
+          <ReportView key={date} report={report as Report} />
+        )
       ) : (
         <div role="status">讀取雙週報中…</div>
       )}

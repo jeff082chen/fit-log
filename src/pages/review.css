@@ -1,0 +1,340 @@
+#rv-archive,
+#rv-plan,
+#rv-metrics,
+#rv-focus {
+  scroll-margin-top: calc(68px + env(safe-area-inset-top));
+}
+.br .rv-lead {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 19px;
+  background: linear-gradient(110deg, var(--card), var(--accent-soft));
+}
+.rv-lead h1 {
+  font-size: clamp(21px, 5.5vw, 27px);
+  line-height: 1.35;
+  margin: 8px 0 12px;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.rv-lead > div:first-child:has(+ .scene) {
+  width: 68%;
+}
+.rv-lead .scene {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 45%;
+  height: 100%;
+  border-radius: 0;
+  mask-image: linear-gradient(90deg, transparent 0%, black 63%);
+  z-index: -1;
+}
+.rv-lead .scene .scene-art {
+  inset: 0 auto 0 50%;
+  height: 100%;
+  width: auto;
+  aspect-ratio: 1.5;
+  transform: translateX(-56%);
+}
+.rv-jump {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  background: var(--bg);
+  padding: 4px 0;
+  gap: 2px;
+}
+.br .rv-jump button {
+  flex: 1;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 2px;
+  color: var(--muted);
+  font-size: clamp(12px, 3.5vw, 14px);
+}
+.br .rv-jump button[aria-current] {
+  color: var(--accent);
+  box-shadow: inset 0 -3px var(--accent);
+}
+.br .rv-chapter {
+  gap: 0;
+}
+.rv-chapter article {
+  display: grid;
+  gap: 10px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.rv-chapter article:first-child {
+  padding-top: 0;
+  border: 0;
+}
+.rv-chapter article:last-child {
+  padding-bottom: 0;
+}
+.rv-chapter h2 small {
+  color: var(--accent);
+  font-weight: bold;
+  margin-right: 5px;
+}
+.rv-chapter p,
+.rv-lead p {
+  font-size: 15px;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.br details summary {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px 0;
+}
+.br details p {
+  padding: 5px 0;
+}
+.br .rv-plot {
+  background: color-mix(in srgb, var(--accent-soft) 56%, var(--card));
+  border-radius: 14px;
+  padding: 11px;
+}
+.br .rv-pair,
+.br .rv-row,
+.rv-day,
+.rv-set {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  width: 100%;
+  text-align: left;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  white-space: normal;
+  background: none;
+  font-size: 13px;
+  color: var(--text);
+  font-weight: 500;
+}
+.br div.rv-pair,
+.br div.rv-row {
+  border: none;
+}
+.br .rv-pair > *:not(:first-child) {
+  text-align: right;
+}
+.br .rv-pair b:last-child,
+.br .rv-row b {
+  color: var(--accent);
+  font-size: 15px;
+}
+.br .rv-row {
+  grid-template-columns: 1.14fr 1.06fr 0.82fr auto;
+  min-height: 56px;
+}
+.br .rv-row small {
+  display: block;
+}
+.br .rv-row > small:last-child {
+  text-align: right;
+  min-width: 43px;
+}
+.br div.rv-row {
+  min-height: 22px;
+}
+.br button.rv-row:hover,
+.br button.rv-pair:hover {
+  background: var(--accent-soft);
+}
+.rv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.br .rv-tabs button {
+  min-height: 36px;
+  font-size: 13px;
+  padding: 4px 9px;
+  border-radius: 20px;
+}
+.br .rv-tabs button[aria-pressed='true'],
+.br button.rv-main {
+  color: var(--card);
+  background: var(--accent);
+}
+.rv-bars {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 1px;
+  height: 28px;
+}
+.rv-bars.large {
+  height: 82px;
+  margin: 16px 0 6px;
+}
+.rv-bars > span,
+.br .rv-bars button {
+  position: relative;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  background: none;
+}
+.rv-bars i,
+.rv-day i {
+  position: absolute;
+  background: var(--accent);
+  border-radius: 4px;
+  width: 90%;
+  left: 5%;
+  opacity: 0.77;
+}
+.rv-bars i.negative {
+  background: #be703b;
+}
+.rv-bars i.missing {
+  background: var(--muted);
+  opacity: 0.4;
+}
+.rv-bars button[aria-pressed='true'] i {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  opacity: 1;
+}
+.rv-plot .br-line button {
+  border: none;
+  background: transparent;
+  font-size: 13px;
+}
+.rv-dialog {
+  border: none;
+  border-radius: 20px;
+  padding: 0 16px 22px;
+  color: var(--text);
+  background: var(--card);
+  width: min(94vw, 530px);
+  max-width: 96vw;
+  max-height: 86dvh;
+  overscroll-behavior: contain;
+}
+.rv-dialog::backdrop {
+  background: #112f385c;
+}
+.rv-dialog header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
+  padding: 12px 0;
+}
+.rv-dialog p,
+.rv-dialog h3 {
+  margin: 10px 0;
+}
+.rv-day {
+  grid-template-columns: auto 1fr auto;
+  min-height: 36px;
+}
+.rv-day small {
+  grid-column: 1/-1;
+}
+.rv-day div {
+  position: relative;
+  height: 7px;
+  background: var(--accent-soft);
+}
+.rv-day i {
+  height: 100%;
+  left: 0;
+}
+.rv-older {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.rv-set {
+  grid-template-columns: auto 1fr auto;
+}
+.rv-ask label {
+  font-weight: 600;
+}
+.rv-ask textarea {
+  display: block;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
+}
+@media (max-width: 365px) {
+  .br .rv-row {
+    grid-template-columns: 1fr 1fr auto;
+  }
+  .rv-row > :nth-child(3) {
+    display: none;
+  }
+  .br .rv-jump button {
+    font-size: 11.5px;
+  }
+  .br .rv-pair {
+    font-size: 12px;
+  }
+  .rv-lead > div:first-child:has(+ .scene) {
+    width: 74%;
+  }
+}
+@media (min-width: 850px) {
+  .app:has(.rv-lead) {
+    max-width: 880px;
+  }
+  .rv-chapter article {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto 1fr auto;
+    column-gap: 25px;
+  }
+  .rv-chapter .rv-plot {
+    grid-area: 1/2/4/3;
+    align-self: center;
+  }
+  .rv-chapter article:has(details[open]) {
+    display: flex;
+    flex-direction: column;
+  }
+  .rv-lead > div:first-child:has(+ .scene) {
+    width: 60%;
+  }
+  .br .rv-lead {
+    min-height: 205px;
+    justify-content: center;
+  }
+  .rv-lead .scene .scene-art {
+    min-width: 100%;
+  }
+  .br .rv-group {
+    padding: 22px;
+  }
+  .br .rv-row {
+    font-size: 15px;
+    gap: 15px;
+  }
+  .br .rv-row .rv-bars {
+    gap: 4px;
+  }
+}
+
+.rv-day.selected {
+  background: var(--accent-soft);
+  border-radius: 7px;
+  font-weight: 700;
+}

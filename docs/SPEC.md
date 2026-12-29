@@ -203,4 +203,8 @@ Supabase URL 與 publishable key 寫在 `src/data/supabase.ts`，是設計給前
 
 `automation/biweekly.py` 與 `automation/adapters/local-postgres/biweekly.sql` 共用台北 2026-12-21 週一錨點，以已結束的三個連續 14 日區間計算快照。藉由 `fit_report` 本人限定唯讀查詢，不能存原始附註或帳號於快照。運動日、正式組、輪次、各營養素有效日與現行目標、體組成 FFMI、Garmin 有效日及睡眠獨立計算。配對訓練隔夜只算同一期次日，平日／週末比較各需四筆；攝取減估計消耗不代表真實能量平衡。查不到 Garmin 時標明限制。
 
-`biweekly.archive` 是私人 RLS 表，鍵為帳號及期首，存產生時間、版本化三期統計、解讀與來源。`fit_biweekly_writer` 只有透過限定函式新增上一個已結束期間的權利，不允許覆蓋；回算限定管理員，無 AI 文字。`public.fit_periods()`、`public.fit_period(p_period date)` 以 `auth.uid()` 篩選、隱藏 owner。網站只在健康頁開啟雙週報時讀取，非離線同步表，不進 App JSON 匯出；還原以私有資料庫備份為準。
+`biweekly.archive` 以 owner、period 唯一識別，不公開 schema。`review.sql` 在 v1 之後套用，撤銷舊發布入口；`biweekly.interview` 存問題、回答、固定習慣及時點。最新已送出的習慣於下次出題帶入，不繼承單期文字。到期或送出前不得發布。`fit_report` 讀取受限來源；`fit_biweekly_writer` 只透過 offer/finish 建立本期問題與報告。函式固定 search_path，寫入時再比對階段、期別和問答；已發布不覆蓋。限管理者把純統計升級為回溯分析，舊列保留在 `biweekly.original`。私人資料庫備份需包含此 schema、角色及 RPC；不進一般同步、App 匯出或公開版本庫。
+
+- 本人 RPC：`fit_questions()`、`fit_answer(p_period,p_answers,p_habit)`，答案陣列與題目等長，單題 600 字，習慣 500 字。`fit_periods()`、`fit_period(p_period)` 依 `auth.uid()` 讀取，後者附截至當期最多六份存檔的數值。未登入不可用。v1 維持原讀取頁。
+- v2 的 `series` 每期 14 格；`catalog` 由固定欄位規格產生，55 項不隨模型取捨。先按日彙總，同日體態平均後等權；餐次以有該餐且蛋白質完整為分母，營養素逐項判完整；標記缺餐整日排除。已填鈉列前三個來源，估算占比按熱量加權。未填不是零。逐組明細不含附註及識別碼。
+- 分析保留短結論、7 類判讀、1–6 條發現（穩定鍵、短句、詳情、圖型、指標鍵）、1–3 項安排與追蹤限制。圖表取快照，不解析模型文字。送出表單時更新本人該期習慣；清空可停止沿用，過去快照不改。排程見 `automation/README.md`。

@@ -6,7 +6,7 @@
 | [skills/fit-log-food/SKILL.md](skills/fit-log-food/SKILL.md) | 飲食紀錄：依照片與文字估算熱量與營養素，寫入 `food_logs`／`food_gaps` |
 | [skills/fit-log-biweekly-report/SKILL.md](skills/fit-log-biweekly-report/SKILL.md) | 雙週報：唯讀查詢，整理訓練、Cycle、身體組成與飲食 |
 | [schedules/fit-log-garmin.md](schedules/fit-log-garmin.md) | 將每日 Garmin 健康摘要存入 Fit Log 私有資料表，補查近日缺漏 |
-| [schedules/fit-log-biweekly-report.md](schedules/fit-log-biweekly-report.md) | 每兩週自動產生報告的排程定義 |
+| [schedules/fit-log-biweekly-report.md](schedules/fit-log-biweekly-report.md) | 每兩週先問再分析的排程定義 |
 
 資料夾沿用 `.claude/` 是因為 Claude Code 會自動載入這裡的 skill；內容本身不限定平台，任何 AI 助理都可以依這些檔案執行。
 

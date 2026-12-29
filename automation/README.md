@@ -48,7 +48,8 @@ python3 automation/verify_live.py
 
 ## 健康雙週報（本機）
 
-- 新裝：先完成單一 owner、Garmin、`fit_jobs.sql`，再由管理者一次套用 `adapters/local-postgres/biweekly.sql`。不要把 `biweekly` 加入 PostgREST 公開 schema；備份要涵蓋私有表與角色。從完整備份恢復不用重建。雲端 adapter 僅可做唯讀分析。
-- 先跑 `python3 automation/test_biweekly.py`、`python3 automation/check_report.py`。`python3 automation/biweekly.py preview --period YYYY-MM-DD` 用已結束的期首做唯讀驗證，含私人資料，不貼公開紀錄。期首為 2026-12-21 加減 14 天的整數倍。歷史回算由管理者比對來源後按期存入同版 snapshot，analysis 為 SQL NULL，禁止偽造 AI 解讀、覆蓋或寫未結束期間。
-- 按 jobs.json 將 `fit-biweekly-due.sh` 放到執行 profile 的 scripts 下，設定原 job 名稱、排程、script、prompt 並保留 agent、模型、時區與 Inbox。每週一檢查上一個已結束的雙週，已存時 `wakeAgent:false` 不喚醒模型；漏跑可在下一次檢查補最近完整一期。跨多期的缺口需人工核對，不平移錨點。不得另留月報排程。
-- `prepare` 輸出三期數據、摘要指紋與上期行動；`save` 只接收 stdin JSON，重算指紋、拒絕資料漂移，用專用角色新增，再另連線回讀全份內容。驗收以 `verified` 和本人 RPC 查到同一期間為準，不能只看 cron 成功。驗證 `python3 automation/verify_live.py` 後再部署前端。
+1. 單一 owner、Garmin、`fit_jobs.sql` 已就緒後，新裝依序套用 `adapters/local-postgres/biweekly.sql`、`review.sql`。v1 升級只需 `review.sql`。不要再套舊版授權；還原完整備份時保留 `biweekly` 全部私表及權限，不對 PostgREST 公開此 schema。雲端僅供唯讀分析。
+2. `python3 -m unittest discover -s automation`、`python3 automation/check.py`、`python3 automation/check_report.py`、`npm test`、`npm run typecheck`。`python3 automation/biweekly.py preview --period YYYY-MM-DD` 唯讀，含私人資料。隔離庫驗證非本人拒絕、等待、略過、逾時、重送和完整回讀，不用正式排程試寫。
+3. 依 jobs.json 將 `fit-biweekly-due.sh` 複製至 webmaster scripts 並保留執行權。原 job 以 `hermes -p webmaster cron edit` 同步 schedule、script 和完整 render 輸出，保留時區、模型、推理、Inbox。`python3 automation/verify_live.py` 核對。預檢輸出不含問題或答案，等待中、已存檔不喚醒模型。台北 2026-12-21 週一錨點，每 14 日結算，下一個週一 08:10 起出題；每小時第 10 分檢查回覆。出題後 48 小時逾時。延遲先處理仍在等待的舊期，再追最新完整期；跨多期無問卷的缺口人工核對，不平移日期。
+4. `prepare` 回傳階段、前期非補寫建議、數據和指紋。`offer`、`save` 分開接收 stdin JSON（見本機 report.md），寫入前重算，資料變動重新判讀。兩階段皆以獨立連線核對後才通知。排程不是網站登入，不能代答。備份與回滾需連同舊腳本、prompt 及資料庫函式權限一併考量，勿只回退前端。
+5. 補寫限人工核准，在私有環境逐期核對快照和真實分析，使用 `biweekly.finish` 的管理者 retro 模式，標記 retrospective，已有 AI 分析一律不覆蓋。沒有回答就留缺，不套入其他期的事件。禁止將工作檔、個人答案、健康數值、識別碼放入 Git。驗收比對 `readback` 的完整快照和文字、本人清單與非本人拒讀。

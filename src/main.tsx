@@ -6,6 +6,7 @@ import './styles.css'
 import './coast.css'
 import './health.css'
 import './biweekly.css'
+import './pages/review.css'
 
 registerSW({ immediate: true })
 
