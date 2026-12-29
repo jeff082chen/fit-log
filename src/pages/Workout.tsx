@@ -20,7 +20,7 @@ import {
 } from '../app/actions'
 import { useDB, useStore, type DB } from '../app/data'
 import { completedIndices, routineDays } from '../domain/cycle'
-import { achievement, evaluate, newWeightSets, progressNote, prefill, sidesOf, valueOf, type Verdict } from '../domain/engine'
+import { achievement, evaluate, newWeightSets, progressNote, prefill, sidesOf, targetWeight, valueOf, type Verdict } from '../domain/engine'
 import { bodyWeightOn } from '../domain/metrics'
 import { BODY_SHARES, newExerciseFields } from '../domain/presets'
 import { planOf, type Entry, type Exercise, type Measure, type Side, type WorkSet } from '../domain/types'
@@ -255,6 +255,43 @@ interface Slot {
   kind: WorkSet['kind']
 }
 
+/** 實做合計不分重量、不封頂；計畫上限沿用漸進引擎的重量、組序與側別規則。 */
+export function SetProgress({
+  ex,
+  entry,
+  sets,
+  bridge,
+}: {
+  ex: Pick<Exercise, 'measure' | 'unilateral' | 'bw_factor' | 'sets'>
+  entry: Entry
+  sets: WorkSet[]
+  bridge: boolean
+}) {
+  const plan = entry.plan
+  const unit = unitOf(ex.measure)
+  const values = sets.filter((s) => s.kind === 'working').map((s) => valueOf(s, ex.measure))
+  const round = (n: number) => Math.round(n * 100) / 100
+  const prefix = (plan?.unilateral ?? ex.unilateral) ? '左右合計' : '共'
+  let total = ''
+  if (values.length) {
+    total = values.every((n) => n !== null) ? `${prefix} ${round(values.reduce((a, b) => a + b, 0))} ${unit}` : '紀錄不全'
+  }
+  const ach = values.length ? achievement(ex, { entry, date: '', body_weight: null, sets }, { bridge_set: bridge }) : null
+  const kg = plan && targetWeight(plan)
+  const label = kg === null ? '計畫' : fmtKg(kg, plan?.bw_factor ?? ex.bw_factor) + ' '
+  return (
+    <div className="small muted right">
+      <div>
+        正式組 {completedIndices({ sets }).size}/{plan?.sets ?? ex.sets}
+        {total && ` · ${total}`}
+      </div>
+      {ach && ach.max > 0 && (
+        <div>{`${label}上限 ${round(ach.got)}/${round(ach.max)} ${unit}（${Math.round(round(ach.got * 100) / ach.max)}%）`}</div>
+      )}
+    </div>
+  )
+}
+
 function ExerciseCard({
   entry,
   ex,
@@ -422,11 +459,9 @@ function ExerciseCard({
     deleteSet(store, old.id)
     toast('已刪除這一組', () => saveSet(store, old))
   }
-  const done = completedIndices({ sets: logged }).size
   const prev = history.at(-1)
   const selected = list.find((x) => x.key === manage)
   const optional = entry.plan?.routines?.find((r) => r.id === entry.plan?.selected_routine_id)?.optional
-  const ach = logged.length ? achievement(ex, { entry, date: '', body_weight: null, sets: logged }, opt) : null
   const hasBodyWeight = (entry.plan?.bw_factor ?? ex.bw_factor) > 0
   const kgStep = 1
   const pending = list.filter((s) => !s.set)
@@ -512,7 +547,8 @@ function ExerciseCard({
       {hasBodyWeight && <p className="small muted">負數是輔助量 · 0 是徒手 · 正數是額外負重</p>}
       {focus && (
         <>
-          <div className="slot-pick" ref={centerPickedSlot} key={current?.key}>
+          {/* 切組時重設捲動位置；這一列與下方輸入面板不能共用 key，否則會留下舊按鈕。 */}
+          <div className="slot-pick" ref={centerPickedSlot} key={`picker-${current?.key ?? 'done'}`}>
             {list.map((row) => (
               <button
                 key={row.key}
@@ -662,10 +698,7 @@ function ExerciseCard({
         <button className="link-btn" onClick={() => setExtra(lastIdx - maxIdx + 1)}>
           ＋ 一組
         </button>
-        <span className="muted small">
-          正式組 {done}/{plan.sets}
-          {ach && ach.max > 0 && `　${ex.measure === 'seconds' ? '秒數' : '次數'}進度 ${Math.round((ach.got / ach.max) * 100)}%`}
-        </span>
+        <SetProgress ex={ex} entry={entry} sets={logged} bridge={opt.bridge_set} />
       </div>
     </div>
   )
@@ -967,7 +1000,6 @@ function Summary({ db, sessionId, onBack, onDone }: { db: DB; sessionId: string;
         const currentLog = logs.findLast((l) => l.sets.some((s) => s.kind === 'working'))?.entry.id === e.id
         const v = currentLog ? evaluate(ex, logs, opt) : { kind: 'maintain' as const }
         const mine = logs.find((l) => l.entry.id === e.id)
-        const ach = mine ? achievement(ex, mine, opt) : null
         const target = newWeightSets(ex, { bridge_set: e.plan?.bridge_set ?? opt.bridge_set })
         const tried = mine ? completedIndices({ sets: mine.sets.filter((s) => s.kg === ex.next_weight) }).size : 0
         if (!(db.setsByEntry.get(e.id) ?? []).length)
@@ -983,7 +1015,7 @@ function Summary({ db, sessionId, onBack, onDone }: { db: DB; sessionId: string;
           <div key={e.id} className="card">
             <div className="row between">
               <b>{ex.name}</b>
-              <span className="muted small">{ach && ach.max ? `上限進度 ${Math.round((ach.got / ach.max) * 100)}%` : ''}</span>
+              {mine && <SetProgress ex={ex} entry={e} sets={mine.sets} bridge={opt.bridge_set} />}
             </div>
             {v.kind === 'achieved' && (
               <>
