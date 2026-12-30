@@ -1,0 +1,7 @@
+  handle /family {
+    redir * /family/ 308
+  }
+  handle_path /family/* {
+    root * /srv/family
+    file_server
+  }

@@ -1,4 +1,5 @@
 // Supabase 端的實作：讀取全部資料、送出單一操作。
+import { site } from '../domain/family'
 import { createClient, type PostgrestError } from '@supabase/supabase-js'
 import {
   emptyState,
@@ -16,7 +17,11 @@ export const SUPABASE_URL = 'https://pagfhiqhoxschnzwnbak.supabase.co'
 export const SUPABASE_KEY = 'sb_publishable_ItD5M8TkCr1AXG52Oz83Gg_d1Vz9c2I'
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true },
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    ...(site.storageKey ? { storageKey: site.storageKey } : {}),
+  },
 })
 
 /** App 新增的飲食紀錄在伺服器編號前，本機 id 為 "c:" + client_id */

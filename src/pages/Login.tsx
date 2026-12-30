@@ -1,6 +1,6 @@
 import { Scene, SceneSwitch, Wordmark } from '../ui/Scenes'
 import { useState } from 'react'
-import { supabase, SUPABASE_URL } from '../data/supabase'
+import { supabase } from '../data/supabase'
 
 // 帳號由管理者建立，不提供註冊（Supabase 也已關閉新帳號註冊）。
 export default function Login({ family = false }: { family?: boolean }) {
@@ -52,11 +52,6 @@ export default function Login({ family = false }: { family?: boolean }) {
         {msg && <p className="error">{msg}</p>}
       </form>
       {!family && <SceneSwitch />}
-      {!family && new URL(SUPABASE_URL).origin === location.origin && (
-        <a className="small" href="#family">
-          家人版登入
-        </a>
-      )}
     </div>
   )
 }

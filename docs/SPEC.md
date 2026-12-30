@@ -6,7 +6,7 @@
 
 ## 家人版（同源私有部署）
 
-`#family` 是登入入口而非權限。GoTrue 驗證後 `fit_is_family()` 依 `biweekly.primary_owner` 固定的主帳號判別，家人使用原有 Body、Nutrition、Health 與簡化 Settings；不啟動 Cycle 或角色。訓練表加限制型 RLS，快取分帳號。兩版共用站內飲食 API 與 Garmin 設定，金鑰不寫入前端儲存或 Postgres。家人雙週報使用 `household` 佇列、專用資料庫角色、同一份 v2 指標與問答元件，僅取本人有值的項目；以下完整訓練與七組分析為主版規格。詳見[部署契約](../automation/FAMILY.md)。
+主站 `/fit-log/` 與家人站 `/family/` 分開建置，登入狀態、PWA 範圍與登出互不切換。兩者同源，入口不是授權邊界。身份與入口不符時不載入帳號資料。GoTrue 驗證後 `fit_is_family()` 依 `biweekly.primary_owner` 固定的主帳號判別，家人使用原有 Body、Nutrition、Health 與簡化 Settings；不啟動 Cycle 或角色。訓練表加限制型 RLS，快取分帳號。兩版共用站內飲食 API 與 Garmin 設定，金鑰不寫入前端儲存或 Postgres。家人雙週報使用 `household` 佇列、專用資料庫角色、同一份 v2 指標與問答元件，僅取本人有值的項目；以下完整訓練與七組分析為主版規格。詳見[部署契約](../automation/FAMILY.md)。
 
 ## 1. 架構
 

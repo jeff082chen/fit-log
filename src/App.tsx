@@ -1,5 +1,5 @@
 import { Family, AccountId } from './app/audience'
-import { accountScope, tabFor } from './domain/family'
+import { accountScope, tabFor, site } from './domain/family'
 import { Wordmark } from './ui/Scenes'
 // App 外框：登入、建立本機資料層、底部分頁，以及訓練中／動作詳細的全螢幕畫面。
 
@@ -34,12 +34,6 @@ type Tab = (typeof TABS)[number]['id']
 type Overlay = { kind: 'workout'; id: string } | { kind: 'exercise'; id: string }
 
 export default function App() {
-  const [entry, changeEntry] = useState(location.hash === '#family')
-  useEffect(() => {
-    const refresh = () => changeEntry(location.hash === '#family')
-    window.addEventListener('hashchange', refresh)
-    return () => window.removeEventListener('hashchange', refresh)
-  }, [])
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
@@ -49,16 +43,16 @@ export default function App() {
   if (session === undefined) return <div className="center muted">載入中…</div>
   if (!session)
     return (
-      <Family.Provider value={entry}>
-        <Login key={String(entry)} family={entry} />
+      <Family.Provider value={site.family}>
+        <Login family={site.family} />
       </Family.Provider>
     )
   return (
-    <Audience key={session.user.id} entry={entry} userId={session.user.id} email={session.user.email ?? ''} />
+    <Audience key={session.user.id} userId={session.user.id} email={session.user.email ?? ''} />
   )
 }
 
-function Audience({ userId, email, entry }: { userId: string; email: string; entry: boolean }) {
+function Audience({ userId, email }: { userId: string; email: string }) {
   const local = new URL(SUPABASE_URL).origin === location.origin
   const cache = 'audience.' + userId
   const [family, assign] = useState<boolean | null>(() => (!local ? false : null))
@@ -76,7 +70,7 @@ function Audience({ userId, email, entry }: { userId: string; email: string; ent
         ) {
           write(cache, data ? 'family' : 'primary')
           assign(data)
-        } else if (!navigator.onLine && read(cache)) assign(read(cache) === 'family')
+        } else if (!navigator.onLine && ['family', 'primary'].includes(read(cache) ?? '')) assign(read(cache) === 'family')
         else fail(true)
       })().catch(() => {
         if (live) fail(true)
@@ -89,17 +83,16 @@ function Audience({ userId, email, entry }: { userId: string; email: string; ent
     return (
       <div className="page">
         無法確認帳號類型。<button onClick={() => location.reload()}>重試</button>
-        <button onClick={() => void supabase.auth.signOut()}>登出</button>
+        <button onClick={() => void supabase.auth.signOut({ scope: 'local' })}>登出</button>
       </div>
     )
   if (family === null) return <div className="center muted">確認帳號中…</div>
-  if (local && !family && entry)
+  if (!site.accepts(family))
     return (
       <div className="page">
-        這台裝置目前登入的是主帳號。請先在主頁確認同步並登出，再讓家人使用。
-        <a href={location.pathname} onClick={() => location.assign(location.pathname)}>
-          返回主頁
-        </a>
+        <p>{site.family ? '這裡只供家人帳號使用。' : '家人版已移至獨立網址，請到新頁面登入。'}</p>
+        {family && <a href="/family/">開啟家人版</a>}
+        <button className="ghost" onClick={() => void supabase.auth.signOut({ scope: 'local' })}>登出此入口</button>
       </div>
     )
   return (

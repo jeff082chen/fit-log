@@ -70,11 +70,13 @@ python3 ops/vault.py copy "backups/$STAMP" "/Volumes/外接硬碟名稱"
 
 ### 手動發布與回復
 
-工作目錄 `cd ~/.local/share/webmaster`；兩個 repo 在 `~/Desktop/webmaster/` 下並列，先各自 `npm ci`。部署工具來自 Fit Log `automation/recovery/`：`build.sh` 放到 `stage/`，`release.py`、`setup-envs.sh`、`backup.sh`、`vault.py` 放到 `ops/`。兩個 Caddy 共用唯讀掛載 `./web:/srv:ro`，各自 root 限 `/srv/daily-vocab`、`/srv/fit-log`，不得掛載整個 stage。舊版單站掛載需同步調整 Compose、Caddy，驗證後只重建兩個 web 容器。
+工作目錄 `cd ~/.local/share/webmaster`；兩個 repo 在 `~/Desktop/webmaster/` 下並列，先各自 `npm ci`。部署工具來自 Fit Log `automation/recovery/`：`build.sh` 放到 `stage/`，`release.py`、`setup-envs.sh`、`backup.sh`、`vault.py` 放到 `ops/`。兩個 Caddy 共用唯讀掛載 `./web:/srv:ro`，各自 root 限 `/srv/daily-vocab` 及 `/srv/fit-log`、`/srv/family`，不得掛載整個 stage。舊版單站掛載需同步調整 Compose、Caddy，驗證後只重建兩個 web 容器。
+
+**首次拆分家人網址**：先保留現行前端、`fit.Caddyfile`、開帳與發布腳本和可還原備份。在服務目錄外用 `rebuild.sh` 產生三個目錄，先 `validate` 及隔離測試；將 `family.caddy` 內容放在 `fit.Caddyfile` 的 `/fit-log/*` 規則前，`caddy validate` 後再套用。鎖定發布，安裝 `web/family/` 及新版 `web/fit-log/`（保留舊雜湊資產），只重建 `fitweb` 使單檔掛載生效；同步 `ops/release.py` 和 `ops/family_account.py`，核對兩入口、API、PWA 與舊書籤。若失敗，復原先前檔案、路由與腳本並重建 `fitweb`。首次轉換不能用已要求三個目錄的 `publish` 直接升級；缺少 `family/` 的舊槽不適用新版 `rollback`。
 
 - `bash stage/build.sh check`：先檢查現行服務，再跑測試、Fit Log 型別檢查、獨立建置，驗證檔案、同源設定與雲端引用，不切換。
-- `bash stage/build.sh publish`：重做檢查，保留舊版 Fit Log 雜湊資產，更新 Daily Vocab 快取版號，每站各自以 macOS 目錄交換切換，並非兩站單一交易。驗證 HTTP 內容及 Auth，檢查拋錯會交換回去。斷電或強制中止需人工核對兩個 `release.txt`，初版可能沒有這個檔案。
-- `bash stage/build.sh status`：列出 `stage/rollback/` 交換槽；`bash stage/build.sh rollback "$ID"` 使用輸出的完整槽號，交換**兩站**前端，重複同一指令可再切回。需現行檔案與服務仍可通過檢查；若已損毀，先依還原流程隔離修復。不回滾資料庫、API 或排程。網站資料卷與回滾目錄必須在同一檔案系統，槽不自動清除，注意空間。
+- `bash stage/build.sh publish`：重做檢查，保留舊版 Fit Log 雜湊資產，更新 Daily Vocab 快取版號，每站各自以 macOS 目錄交換切換，並非三個目錄的單一交易。驗證 HTTP 內容及 Auth，檢查拋錯會交換回去。斷電或強制中止需人工核對三個 `release.txt`，初版可能沒有這個檔案。
+- `bash stage/build.sh status`：列出 `stage/rollback/` 交換槽；`bash stage/build.sh rollback "$ID"` 使用輸出的完整槽號，交換 Daily Vocab、Fit Log 與家人版三個目錄，重複同一指令可再切回。需現行檔案與服務仍可通過檢查；若已損毀，先依還原流程隔離修復。不回滾資料庫、API 或排程。網站資料卷與回滾目錄必須在同一檔案系統，槽不自動清除，注意空間。
 - 發布與備份共用鎖，勿同時跑來源匯出。正式發布後核對私網 HTTPS、匿名存取拒絕、登入和主要功能，再手動更新來源快照及備份。
 
 ## InBody+（私有站）

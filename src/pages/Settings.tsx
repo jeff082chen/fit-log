@@ -488,14 +488,13 @@ function DataCard() {
 // ---------- 同步與帳號 ----------
 
 function Account({ email }: { email: string }) {
-  const family = useContext(Family)
   const store = useStore()
   const status = useStatus()
   const signOut = async () => {
     if (status.pending && !confirm(`還有 ${status.pending} 筆修改沒有同步，登出會遺失。確定登出？`)) return
     await store.reset()
-    if (family) location.hash = 'family'
-    await supabase.auth.signOut()
+    history.replaceState(null, '', location.pathname)
+    await supabase.auth.signOut({ scope: 'local' })
   }
   return (
     <section className="card">

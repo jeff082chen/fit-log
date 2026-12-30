@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit, unquote
 from urllib.request import urlopen
 
-SITES = {"daily-vocab": 8081, "fit-log": 8082}
+SITES = {"daily-vocab": 8081, "fit-log": 8082, "family": 8082}
 STAGE = Path.home() / ".local/share/webmaster/stage"
 SRC = Path.home() / "Desktop/webmaster"
 
@@ -119,7 +119,7 @@ def smoke():
             files += ["js/config.js", "supabase.js"]
         else:
             files += re.findall(
-                r'src="/fit-log/([^"?]+\.js)"', (root / "index.html").read_text()
+                rf'src="/{site}/([^"?]+\.js)"', (root / "index.html").read_text()
             )
         for name in files:
             url = f"{origin}/{site}/" + ("" if name == "index.html" else name)
@@ -171,7 +171,7 @@ def main():
             slot = history / tag
             with tempfile.TemporaryDirectory(dir=STAGE, prefix=".candidate-") as temp:
                 dst = Path(temp) / "new"
-                for site in SITES:
+                for site in ("daily-vocab", "fit-log"):
                     if site == "fit-log":
                         subprocess.run(
                             ["npm", "run", "typecheck"], cwd=SRC / site, check=True
@@ -201,8 +201,11 @@ def main():
                 )
                 validate(web)
                 # Keep stale PWA entry points working, without replacing new files.
-                for pattern in ("assets/*", "workbox-*.js"):
-                    for p in (live / "fit-log").glob(pattern):
+                for site in ("fit-log", "family"):
+                    for p in [
+                        *(live / site).glob("assets/*"),
+                        *(live / site).glob("workbox-*.js"),
+                    ]:
                         dest = web / p.relative_to(live)
                         if p.is_file() and not dest.exists():
                             shutil.copy2(p, dest)

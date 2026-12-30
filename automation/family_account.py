@@ -214,7 +214,7 @@ def main():
             raise Stop(
                 "已建立帳號，但家人權限未完成核對；請勿重建，請管理者檢查。"
             ) from None
-    print("已建立並核對。請到 /fit-log/#family 首次登入。")
+    print("已建立並核對。請到 /family/ 首次登入。")
 
 
 if __name__ == "__main__":

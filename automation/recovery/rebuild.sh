@@ -26,5 +26,19 @@ for p in [*d.glob('*.html'),d/'sw.js']:
     p.write_text(p.read_text().replace('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js','/daily-vocab/supabase.js'))
 PY
 (cd build; npm run build -- --emptyOutDir --outDir "$home/web/fit-log")
+# Independent family PWA, including a separate start URL, cache scope and asset base.
+# Mutate only the temporary build tree after finishing the primary build.
+python3 - <<'PY'
+import json, pathlib
+root=pathlib.Path('build')
+html=root/'index.html'
+html.write_text(html.read_text().replace('Fit Log','Fit Log 家人版'))
+manifest=root/'public/manifest.webmanifest'
+data=json.loads(manifest.read_text())
+data.update(name='Fit Log 家人版',short_name='Fit Log 家人',id='/family/',start_url='/family/',scope='/family/')
+manifest.write_text(json.dumps(data,ensure_ascii=False))
+PY
+(cd build; npm run build -- --base /family/ --emptyOutDir --outDir "$home/web/family")
+test -s web/family/sw.js && test -s web/family/index.html || exit 1
 if grep -rlE 'https://[a-z0-9]{20}\.supabase\.co' web; then exit 1; fi
 test -s web/fit-log/index.html && test -s web/daily-vocab/index.html

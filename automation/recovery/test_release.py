@@ -23,12 +23,24 @@ class Release(unittest.TestCase):
     def versions(self):
         return [(self.a / s / "sw.js").read_text() for s in SITES]
 
+    def test_family_required_and_independent(self):
+        root = self.b / "family"
+        self.assertTrue(root.is_dir())
+        (root / "index.html").write_text(
+            '<script src="/fit-log/js/config.js"></script>'
+        )
+        with self.assertRaises(ValueError):
+            validate(self.b)
+        (root / "index.html").unlink()
+        with self.assertRaises(ValueError):
+            validate(self.b)
+
     def test_bad_asset(self):
         validate(self.b)
         (self.b / "fit-log/js/config.js").unlink()
         with self.assertRaises(ValueError):
             switch(self.a, self.b, lambda: None)
-        self.assertEqual(self.versions(), ["old", "old"])
+        self.assertEqual(self.versions(), ["old"] * len(SITES))
 
     def test_cloud_reference(self):
         (self.b / "fit-log/legacy.js").write_text(
@@ -44,15 +56,15 @@ class Release(unittest.TestCase):
 
     def test_failed_smoke(self):
         def fail():
-            self.assertEqual(self.versions(), ["new", "new"])
+            self.assertEqual(self.versions(), ["new"] * len(SITES))
             raise RuntimeError("offline")
 
         with self.assertRaises(RuntimeError):
             switch(self.a, self.b, fail)
-        self.assertEqual(self.versions(), ["old", "old"])
+        self.assertEqual(self.versions(), ["old"] * len(SITES))
 
     def test_rollback(self):
         switch(self.a, self.b, lambda: None)
-        self.assertEqual(self.versions(), ["new", "new"])
+        self.assertEqual(self.versions(), ["new"] * len(SITES))
         switch(self.a, self.b, lambda: None)
-        self.assertEqual(self.versions(), ["old", "old"])
+        self.assertEqual(self.versions(), ["old"] * len(SITES))
