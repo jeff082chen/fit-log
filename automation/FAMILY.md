@@ -7,9 +7,24 @@
 1. 確認站台、`auth.users` 和 `public.settings` 的原帳號，以及 `fit_report`、`garmin_sync`、`nutrition_agent` 所見 UUID 相同；若有其他既有使用者先停止、人工確認身分。確認 GoTrue `disable_signup=true`、PostgREST 只公開 `public`、所有入口限私人 HTTPS／本機 loopback。邀請家人時只授權 Fit Log 所在的服務埠，不要共用其他內網站台或個人 Hermes。
 2. 暫停相關寫入服務與排程。已有 v2 雙週報的站，先以資料庫管理者重套 `adapters/local-postgres/review.sql`（第一次固定原帳號），再**一次**套用 `adapters/local-postgres/family.sql`。新機先完成原 schema、Garmin 兩個 SQL、單一主帳號和設定，依序裝 `fit_jobs.sql`、`nutrition_role.sql`、`garmin_role.sql`、`biweekly.sql`，再接上述兩步。切勿在多帳號狀態重建單人角色。保留 `biweekly` 與 `household` 私表、函式、RLS、角色與授權於資料庫備份。
 3. 一併部署同版私有前端（same-origin 轉換）、`fit-api`、`food`、`garmin-runtime`，檔案清單見 `verify_live.py`。重新啟動飲食 API。`/api/nutrition/garmin` 沿用本站反向代理；不要記錄 Authorization、body、個人回答或照片。先測登入、讀寫隔離、主站與家人版，再啟排程。僅部署網頁而未移轉 SQL 會使登入後無法確認身分。
-4. 由具有該站管理權限的人在 Mac 本機執行 `python3 automation/family_account.py`（需要 httpx）。只用已授權 GoTrue admin bearer，不用 JWT 簽章密鑰，不在聊天、命令列或 repo 放憑證。先確認信箱所有人，建立即確認信箱。工具會回讀驗證，不印權杖或密碼；請本人設定密碼並在 `/fit-log/#family` 登入。首次連線會自動建立自己的設定。不需另建 Hermes profile、填 AI 金鑰或指定 UUID。
+4. 僅由持有此 Mac 部署設定及 Docker Desktop 管理權的站台管理者執行下方「本機開帳」。新成員以 `/fit-log/#family` 登入，首次連線建立自己的設定。不需另建 Hermes profile、填 AI 金鑰或指定 UUID。
 5. `webmaster` 以 `jobs.json` 為準：保留原 `report` 及 `garmin`，另把 `adapters/local-postgres/fit-family-due.sh` 複製到該 profile 的 `scripts` 並賦予執行權，建立同名 `family` 規格的 script-only 排程（空 prompt、本地交付、Asia/Taipei 每小時第 10 分、catch-up）。腳本只讀 `~/.local/share/webmaster/family-runtime/automation/` 內的 `family_report.py`、`biweekly.py`、`render.py`、`jobs.json`、`family-report.md`。從同版 repo 複製，目錄限管理者讀寫；不能直接執行桌面工作樹。備份時連同 `family-state/` 保存。更新舊到期提醒腳本，僅適用本人原先設定的日期，換金鑰後須核對日期。完成後以 `verify_live.py` 比對，不用手動重跑正式產報來驗收。
 6. 主帳號及家人各自在網頁「設定 → Garmin 自動同步」填自己的金鑰。**不自動沿用既有 Mac 金鑰**；若尚未填入就不會同步。保留原主帳號 `garmin.binding` 供核對，禁止再以舊 `--bind` 或 setup-garmin.command 進行設定。macOS 登入鑰匙圈需允許相同的 Garmin Python 執行檔讀寫。還原時不搬移金鑰，各自重新填入。換機保留資料庫內的身分綁定。不要刪除舊設定或撤銷舊金鑰，直到本人確認切換成功。
+
+## 本機開帳
+
+將 `automation/family_account.py` 和 `automation/family-account.sh` 安裝到 `~/.local/share/webmaster/ops/`（目錄及啟動器 700、Python 檔 600）。啟動器用 Hermes Agent 內附 Python 隔離執行，需 PyJWT、httpx、python-dotenv、Docker Desktop 本機 socket 與 `/usr/local/bin/docker`。不使用系統 Python。僅供管理者在本機手動執行，不掛網站、排程或模型工具。
+
+```sh
+~/.local/share/webmaster/ops/family-account.sh --check
+~/.local/share/webmaster/ops/family-account.sh
+```
+
+- `--check` 只讀檢查本機連接埠、主帳號、家人版限制、禁止公開註冊及管理 API 是否可用，不列印帳號或權杖。正式開帳也會自動先檢查。
+- 先確認家人同意及信箱歸屬。輸入 **Email、新密碼、再輸入一次密碼**。密碼至少 12 字、UTF-8 最多 72 bytes，輸入不回顯。不要在命令列或聊天提供帳密。直接確認信箱，不寄驗證信。
+- 由本機部署擁有者的 `stage/.env` 取得 Fit Log 專用設定（僅本人可讀寫、拒絕符號連結）。僅在記憶體內產生有效 45 秒的 GoTrue 管理權杖，具管理權限，限工具向本站 loopback 發送；不輸出、不存檔、不使用代理或轉址。不得分享設定檔、權杖或管理主機權限。
+- 僅新增一般 `authenticated` 帳號，回讀 UUID、信箱、確認狀態、登入身分及 `fit_is_family()`。重複信箱不改密碼、不覆寫；送出後網路或核對失敗先查正式帳號，不自動重試。未授權時先查本站部署設定及服務狀態，不要開放註冊或輪替密鑰來排錯。
+- 測試：在 `automation/` 使用具上述依賴的 Python 執行 `-B -m unittest test_family_account`。完整開帳、重複信箱及登入只用隔離 GoTrue 與測試資料庫驗收。復原後比對腳本並執行 `--check`，不要重跑家人版 SQL。
 
 ## 邊界與驗收
 

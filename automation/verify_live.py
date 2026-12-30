@@ -35,5 +35,6 @@ if 'nutrition' in config:
     for name in ['food.py','tfda.py','test_food.py','test_tfda.py']:same('automation/fitfood/'+name,store/'food'/name)
     for name in ['garmin.py','garmin_local.py','keyring_mac.py']:same('automation/garmin/'+name,store/'garmin-runtime'/name)
     for name in ['family_report.py', 'biweekly.py', 'render.py', 'jobs.json', 'family-report.md']:same('automation/'+name,store/'family-runtime/automation'/name)
+for name in ['family_account.py', 'family-account.sh']:same('automation/'+name,store/'ops'/name)
 if errors:sys.exit('DIFF: '+', '.join(errors))
 print('MATCH',root.name)
