@@ -53,3 +53,7 @@ python3 automation/verify_live.py
 3. 依 jobs.json 將 `fit-biweekly-due.sh` 複製至 webmaster scripts 並保留執行權。原 job 以 `hermes -p webmaster cron edit` 同步 schedule、script 和完整 render 輸出，保留時區、模型、推理、Inbox。`python3 automation/verify_live.py` 核對。預檢輸出不含問題或答案，等待中、已存檔不喚醒模型。台北 2026-12-21 週一錨點，每 14 日結算，下一個週一 08:10 起出題；每小時第 10 分檢查回覆。出題後 48 小時逾時。延遲先處理仍在等待的舊期，再追最新完整期；跨多期無問卷的缺口人工核對，不平移日期。
 4. `prepare` 回傳階段、前期非補寫建議、數據和指紋。`offer`、`save` 分開接收 stdin JSON（見本機 report.md），寫入前重算，資料變動重新判讀。兩階段皆以獨立連線核對後才通知。排程不是網站登入，不能代答。備份與回滾需連同舊腳本、prompt 及資料庫函式權限一併考量，勿只回退前端。
 5. 補寫限人工核准，在私有環境逐期核對快照和真實分析，使用 `biweekly.finish` 的管理者 retro 模式，標記 retrospective，已有 AI 分析一律不覆蓋。沒有回答就留缺，不套入其他期的事件。禁止將工作檔、個人答案、健康數值、識別碼放入 Git。驗收比對 `readback` 的完整快照和文字、本人清單與非本人拒讀。
+
+## 本機排程結果驗收
+
+Garmin 主站、家人版逐帳號驗收昨天的官方回傳：活動摘要跨度至少 23 小時，且主睡眠、HRV 皆為正才計 complete 並更新 last_ok；這不代表全天佩戴。缺日、短摘要、未提供睡眠或 HRV（含裝置不支援）列 partial，保留可用資料，不推進上次成功時間；既有時間不回填。無金鑰跳過。驗證、連線或寫入異常列 failed。只記總數；結束碼 0 正常或全跳過、3 缺資料、1 錯誤（優先），後兩種由 Mac 分別通知，Hermes 皆顯示非成功。健康頁日統計仍依 day_ok，與同步完整性不同。

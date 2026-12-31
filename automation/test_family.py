@@ -397,6 +397,16 @@ class Family(unittest.TestCase):
         )
         self.assertEqual(f.process(self.one, lambda x: self.fail()), "skip")
 
+    def test_closed_day_quality(self):
+        from datetime import date
+        end = date(2026, 12, 30)
+        full = dict(duration_ms=82800000, sleep_s=1, hrv_ms=1)
+        self.assertEqual(g.coverage([dict(full, date=str(end))], end), 'complete')
+        for rows in ([], [dict(full, date='2026-12-29')],
+                     [dict(full, date=str(end), duration_ms=6480000)],
+                     [dict(date=str(end), duration_ms=86400000)]):
+            self.assertEqual(g.coverage(rows, end), 'partial')
+
     def test_devices(self):
         keys = {}
 
@@ -427,7 +437,7 @@ class Family(unittest.TestCase):
             patch.object(g, "keychain", vault),
             patch.object(g.g, "client", side_effect=fake) as fetch,
         ):
-            self.assertEqual(g.run_all(True), (0, 0))
+            self.assertEqual(g.run_all(True), (0, 0, 0))
             fetch.assert_not_called()
             data = {"action": "save", "key": "42"}
             self.assertTrue(g.change(self.two, data)["enabled"])
@@ -438,7 +448,9 @@ class Family(unittest.TestCase):
             self.assertEqual(
                 g.scoped(self.two, "select count(*) from garmin.daily;"), "0"
             )
-            self.assertTrue(g.sync(self.two, True))
+            self.assertEqual(g.run_all(True), (0, 1, 0))
+            self.assertIsNone(g.status(self.two)['last_ok'])
+            self.assertFalse(g.status(self.two)['failed'])
             self.assertEqual(
                 g.scoped(self.two, "select count(*) from garmin.daily;"), "2"
             )
@@ -448,7 +460,7 @@ class Family(unittest.TestCase):
             # A missing credential after restore must not cause a request or a fallback.
             keys.clear()
             fetch.reset_mock()
-            self.assertEqual(g.run_all(True), (0, 0))
+            self.assertEqual(g.run_all(True), (0, 0, 0))
             fetch.assert_not_called()
             self.assertFalse(g.status(self.two)["enabled"])
             self.assertTrue(g.change(self.two, data)["enabled"])
@@ -460,7 +472,7 @@ class Family(unittest.TestCase):
             self.assertFalse(g.change(self.two, {"action": "remove"})["enabled"])
             self.assertFalse(g.status(self.two)["failed"])
             fetch.reset_mock()
-            self.assertEqual(g.run_all(True), (0, 0))
+            self.assertEqual(g.run_all(True), (0, 0, 0))
             fetch.assert_not_called()
             with self.assertRaises(ValueError):
                 g.change(self.two, dict(action="save", key="43"))

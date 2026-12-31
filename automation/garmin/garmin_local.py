@@ -59,6 +59,10 @@ def match(pin, profile, history, overlap):
         raise ValueError("history mismatch")
 
 
+class EmptySource(Exception):
+    pass
+
+
 def collect(who, key, enroll):
     today = g.today()
     first = max(date(2026, 12, 1), today - timedelta(days=14))
@@ -96,7 +100,7 @@ def collect(who, key, enroll):
         if batch:
             batches.append(batch)
     if not batches:
-        raise ValueError("empty")
+        raise EmptySource("empty")
 
     pin = scoped(who, "select profile from household.devices;")
     current = hashlib.sha256(("fit:" + profile).encode()).hexdigest()
@@ -201,6 +205,16 @@ def change(who, data):
         raise
 
 
+def coverage(days, end):
+    # Use fresh source rows, not preserved metrics from older merges.
+    yesterday = next((x for x in days if x['date'] == str(end)), {})
+    if ((yesterday.get('duration_ms') or 0) >= 82800000
+            and (yesterday.get('sleep_s') or 0) > 0
+            and (yesterday.get('hrv_ms') or 0) > 0):
+        return 'complete'
+    return 'partial'
+
+
 def sync(who, apply):
     if not status(who)["enabled"]:
         return False
@@ -209,7 +223,11 @@ def sync(who, apply):
         if apply:
             scoped(who, "update household.devices set enabled=false;")
         return False
-    _, batches, days, end = collect(who, key, False)
+    try:
+        _, batches, days, end = collect(who, key, False)
+    except EmptySource:
+        return 'partial'
+    quality = coverage(days, end)
     stmts = ["begin;", "set local lock_timeout='5s';"]
     for batch in batches:
         raw = json.dumps(batch, allow_nan=False)
@@ -240,17 +258,20 @@ def sync(who, apply):
         scoped(who, query + "\ncommit;")
         verify(json.loads(scoped(who, stmts[-1])))
 
-        if not any(x["date"] >= str(end - timedelta(days=1)) for x in days):
-            raise RuntimeError("no recent data")
-        scoped(who, "update household.devices set last_ok=now(),failed=false;")
-    return True
+        if quality == 'complete':
+            scoped(who, "update household.devices set last_ok=now(),failed=false;")
+        else:
+            scoped(who, "update household.devices set failed=false;")
+    return quality
 
 
 def run_all(apply):
-    done = failed = 0
+    done = partial = failed = 0
     for who in sql("select * from household.enabled();").splitlines():
         try:
-            done += int(sync(who, apply))
+            result = sync(who, apply)
+            done += result == 'complete'
+            partial += result == 'partial'
         except Exception:
             failed += 1
             if apply:
@@ -258,7 +279,7 @@ def run_all(apply):
                     scoped(who, "update household.devices set failed=true;")
                 except Exception:
                     pass
-    return done, failed
+    return done, partial, failed
 
 
 def main():
@@ -274,10 +295,12 @@ def main():
             uid, data = json.load(sys.stdin)
             print(json.dumps(change(uid, data)))
             return
-        done, failed = run_all(args.apply)
-        print("verified" if args.apply else "dry run", done, "failed", failed)
+        done, partial, failed = run_all(args.apply)
+        print("applied" if args.apply else "dry run", "complete", done, "partial", partial, "failed", failed)
         if failed:
             sys.exit(1)
+        if partial:
+            sys.exit(3)
 
 
 if __name__ == "__main__":

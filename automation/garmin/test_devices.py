@@ -15,8 +15,15 @@ class Devices(TestCase):
             patch.object(app, "sql", return_value=""),
             patch.object(app.g, "client") as client,
         ):
-            self.assertEqual(app.run_all(True), (0, 0))
+            self.assertEqual(app.run_all(True), (0, 0, 0))
             client.assert_not_called()
+
+    def test_bad_account_does_not_block_remaining_accounts(self):
+        with (patch.object(app, 'sql', return_value='a\nb\nc'),
+              patch.object(app, 'sync', side_effect=[RuntimeError(), 'partial', 'complete']),
+              patch.object(app, 'scoped') as mark):
+            self.assertEqual(app.run_all(True), (1, 1, 1))
+            mark.assert_called_once_with('a', 'update household.devices set failed=true;')
 
     def test_unverified_user_cannot_claim_history(self):
         with self.assertRaises(ValueError):
