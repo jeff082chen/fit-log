@@ -125,10 +125,15 @@ describe('飲食資料品質', () => {
     expect(prompt).toContain('逐項補齊')
     for (const source of [instructions, foodSkill, prompt]) {
       expect(source).not.toMatch(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i)
-      expect(source).toContain('入帳狀態待確認')
+      if (source !== prompt) expect(source).toContain('入帳狀態待確認')
+    }
+    expect(prompt).toContain('只輸出一個 JSON 陣列')
+    expect(prompt).not.toMatch(/直接入帳|回讀|回查|寫入前|入帳狀態待確認|extra\.|```|client_id/)
+    for (const rule of ['不讀寫', '剩食', '標示', '官方', '估算', '50,000', '1–40', '確定沒有才填 0']) {
+      expect(prompt).toContain(rule)
     }
   })
-  it('飲食 skill 與網站失敗草稿的範例一致且可匯入', () => {
+  it('飲食 skill 與網站手動匯入的範例一致且可匯入', () => {
     const example = (source: string) => source.split('\n').find((line) => line.startsWith('[{')) ?? ''
     const raw = example(foodSkill)
     expect(raw.length).toBeGreaterThan(0)
@@ -136,6 +141,9 @@ describe('飲食資料品質', () => {
     const [f] = parseDraft('```json\n' + raw + '\n```')
     expect(draftIssues(f)).toEqual([])
     expect(f).toMatchObject({ fiber_g: 0, sodium_mg: null, extra: { portion_confidence: '中' } })
+  })
+  it('空陣列不產生餐點，提示補充資料', () => {
+    expect(() => parseDraft('[]')).toThrow('沒有可新增的品項')
   })
   it('按營養素分開使用有效日，保留真正的零，漏記日全排除', () => {
     const days = foodDays(

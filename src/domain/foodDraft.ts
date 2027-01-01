@@ -19,7 +19,8 @@ export function parseDraft(raw: string): Draft[] {
   } catch {
     throw Error('請貼上完整的 JSON 陣列')
   }
-  if (!Array.isArray(data) || data.length < 1 || data.length > 40) throw Error('每餐需有 1 到 40 項')
+  if (Array.isArray(data) && !data.length) throw Error('沒有可新增的品項。請補充餐點或份量後再辨識；已記錄的餐點請修改原紀錄。')
+  if (!Array.isArray(data) || data.length > 40) throw Error('每餐需有 1 到 40 項')
   return data.map((x, i) => {
     const fail = (what: string): never => {
       throw Error('第 ' + (i + 1) + ' 項的' + what + '需要確認')
